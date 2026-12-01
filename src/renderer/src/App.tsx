@@ -73,6 +73,21 @@ export default function App() {
     return () => window.api.removeCaptureRegionPickedListener()
   }, [])
 
+  // Manual copy shortcut result: only the main window receives this event
+  useEffect(() => {
+    window.api.onAnswerCopied((result) => {
+      if (result.ok) {
+        if (result.kind === 'code') toast.success('已复制代码到剪贴板')
+        else if (result.kind === 'answer') toast.success('已复制完整回答到剪贴板')
+        else toast.success('当前回答无代码块，已复制完整回答')
+        return
+      }
+      if (result.reason === 'empty') toast('当前没有可复制的回答')
+      else toast.error('复制到剪贴板失败')
+    })
+    return () => window.api.removeAnswerCopiedListener()
+  }, [])
+
   // A screenshot was refused for want of image input: remember that about the
   // profile, so 截图模式 no longer offers it. Only an unknown flag is overwritten;
   // the platform's own model list is the better witness

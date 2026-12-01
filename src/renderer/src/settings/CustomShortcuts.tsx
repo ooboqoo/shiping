@@ -154,6 +154,11 @@ export function CustomShortcuts() {
             shortcut="snipAppendScreenshot"
           />
           <Shortcut
+            label="复制回答"
+            description="复制这一轮回答（按「设置 → 截图模式 → 复制内容」复制代码块或整段回答；选代码块但没有代码时回退为完整回答）"
+            shortcut="copyAnswer"
+          />
+          <Shortcut
             label="设置截图区域"
             description="重新框选截图时只截的区域，Enter 确认、Esc 取消"
             shortcut="pickCaptureRegion"

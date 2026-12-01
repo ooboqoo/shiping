@@ -209,7 +209,7 @@ export const settings = {
   codeNamingMode: 'sequence' as 'sequence' | 'overwrite',
   /** Copy a finished answer to the system clipboard, what of it says `clipboardContent` */
   codeCopyToClipboard: false,
-  /** `code`: the answer's first code block; `answer`: the whole answer, Markdown included */
+  /** `code`: first code block (manual shortcut falls back to full answer); `answer`: full answer */
   clipboardContent: 'code' as ClipboardContent,
   dashscopeApiKey: '',
   /** 手机同步 over the LAN: the app serves the phone page itself, see mobile-sync.ts */
@@ -232,7 +232,7 @@ export const settings = {
 
 export type AppSettings = typeof settings
 
-/** What a finished answer puts on the clipboard, see save-code.ts */
+/** What auto-copy and manual copy shortcut put on the clipboard, see save-code.ts */
 export type ClipboardContent = 'code' | 'answer'
 
 /**

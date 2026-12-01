@@ -31,7 +31,7 @@ import { takeScreenshot } from './take-screenshot'
 import { pickCaptureRegion, pickScreenshot } from './region-picker'
 import type { CaptureRegion } from '../shared/capture-region'
 import { saveScreenshotToDisk } from './save-screenshot'
-import { handleFinishedAnswer } from './save-code'
+import { copyAnswerManually, handleFinishedAnswer } from './save-code'
 import { getSolutionStream, getFollowUpStream, getGeneralStream } from './ai'
 import { state, setPageChangeHandler, inModePage } from './state'
 import { settings, getModeProfile, onSettingsChanged } from './settings'
@@ -121,10 +121,32 @@ let screenshotRequestId = 0
 
 // Conversation history tracking
 let conversationMessages: ModelMessage[] = []
+/** Streamed text of the active screenshot round (never reasoning, no `---` separators) */
+let currentRoundAnswer = ''
 let recentScreenshots: string[] = [] // 最近截图，水平预览 (限5张)
 /** Every screenshot in the current conversation, including the ones dropped from the preview */
 let screenshotCount = 0
 let hasAppendSeparator = false
+
+/**
+ * Answer text for the manual copy shortcut: the active round's text (even while
+ * streaming, or after abort/error), falling back to the latest completed round
+ * while a follow-up / append round has not emitted any text yet.
+ */
+function getCopyableAnswer(): string {
+  if (currentRoundAnswer.trim()) return currentRoundAnswer
+  for (let i = conversationMessages.length - 1; i >= 0; i--) {
+    const message = conversationMessages[i]
+    if (
+      message.role === 'assistant' &&
+      typeof message.content === 'string' &&
+      message.content.trim()
+    ) {
+      return message.content
+    }
+  }
+  return ''
+}
 
 /** The answer as the phones see it: the same text the page accumulates from the chunks */
 const mobileAnswer: MobileAnswer = { id: 0, status: 'idle', text: '', screenshots: 0 }
@@ -439,6 +461,7 @@ function abortCurrentStream(reason: AbortReason) {
  */
 function beginStream(): StreamContext {
   abortCurrentStream('new-request')
+  currentRoundAnswer = ''
   const streamContext: StreamContext = { controller: new AbortController(), reason: null }
   currentStreamContext = streamContext
   return streamContext
@@ -663,8 +686,12 @@ async function runAnswer(
   updateMobileAnswer({ status: 'streaming', error: undefined })
   try {
     const outcome = await consumeStream(createStream, streamContext.controller, (chunk) => {
-      if (chunk.kind === 'reasoning') send('reasoning-chunk', chunk.delta)
-      else sendAnswerChunk(mainWindow, chunk.delta)
+      if (chunk.kind === 'reasoning') {
+        send('reasoning-chunk', chunk.delta)
+      } else {
+        if (currentStreamContext === streamContext) currentRoundAnswer += chunk.delta
+        sendAnswerChunk(mainWindow, chunk.delta)
+      }
     })
     if (outcome.status === 'aborted') {
       // Replaced by a newer request, which has set the status already
@@ -1085,6 +1112,13 @@ const callbacks: Record<string, () => void> = {
     else stopAnswer()
   },
 
+  copyAnswer: async () => {
+    const mainWindow = global.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed() || !state.inCoderPage) return
+    const result = await copyAnswerManually(getCopyableAnswer())
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send('answer-copied', result)
+  },
+
   /**
    * Ask the renderer to step the current mode through the saved AI profiles.
    * The list lives in the renderer store (persisted there), so main only
@@ -1296,6 +1330,7 @@ const SHORTCUT_SCOPES: Record<
   snipScreenshot: { page: 'screenshot', hidden: true },
   snipAppendScreenshot: { page: 'screenshot', hidden: true },
   appendScreenshot: { page: 'screenshot' },
+  copyAnswer: { page: 'screenshot' },
   pickCaptureRegion: { page: 'any' },
   generateHint: { page: 'conversation' },
   toggleHintMode: { page: 'conversation' },
