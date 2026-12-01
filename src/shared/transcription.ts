@@ -1,7 +1,7 @@
-export type TranscriptionProvider = 'dashscope' | 'openai-realtime' | 'openai-whisper'
+export type TranscriptionProvider = 'dashscope' | 'openai-realtime'
 
 export function normalizeTranscriptionProvider(value: unknown): TranscriptionProvider {
-  return value === 'openai-realtime' || value === 'openai-whisper' ? value : 'dashscope'
+  return value === 'openai-realtime' ? value : 'dashscope'
 }
 
 interface VoiceSettings {

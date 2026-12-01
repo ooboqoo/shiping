@@ -54,7 +54,6 @@ export function VoiceSection() {
             <SelectContent>
               <SelectItem value="dashscope">百炼 Fun-ASR（默认）</SelectItem>
               <SelectItem value="openai-realtime">OpenAI Realtime（低延迟）</SelectItem>
-              <SelectItem value="openai-whisper">OpenAI Whisper（分段）</SelectItem>
             </SelectContent>
           </Select>
         </Field>
@@ -96,11 +95,8 @@ export function VoiceSection() {
                 >
                   OpenAI 平台
                 </a>{' '}
-                创建，与 AI 模型配置独立。
-                {transcriptionProvider === 'openai-realtime'
-                  ? '使用 gpt-live-transcribe 实时流式识别；需可访问 OpenAI Realtime WebSocket。'
-                  : '使用 whisper-1，语音停顿后上传 WAV 并等待结果，不提供实时逐字转录。该模型已弃用，预计 2027 年 2 月 26 日停止服务。'}{' '}
-                两种服务均按 OpenAI API 计费。
+                创建，与 AI 模型配置独立。 使用 gpt-live-transcribe 实时流式识别；需可访问 OpenAI
+                Realtime WebSocket，按 OpenAI API 计费。
               </>
             }
           >

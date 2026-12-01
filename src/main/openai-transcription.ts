@@ -1,7 +1,6 @@
 import WebSocket from 'ws'
 
 const REALTIME_URL = 'wss://api.openai.com/v1/realtime?intent=transcription'
-const WHISPER_URL = 'https://api.openai.com/v1/audio/transcriptions'
 const SAMPLE_RATE = 16000
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000
 const MAX_TURN_MS = 20000
@@ -61,7 +60,7 @@ function turnDetector(silenceMs: number, append: (pcm: Buffer) => void, commit: 
   }
 }
 
-/** Realtime requires 24 kHz PCM. Whisper accepts the original 16 kHz WAV. */
+/** Realtime requires 24 kHz PCM. */
 export function pcm24k(pcm: Buffer): Buffer {
   const count = pcm.length / 2
   const output = Buffer.alloc(Math.floor(count * 1.5) * 2)
@@ -73,23 +72,6 @@ export function pcm24k(pcm: Buffer): Buffer {
     output.writeInt16LE(Math.round(a + (b - a) * (pos - index)), i * 2)
   }
   return output
-}
-
-export function pcmWav(pcm: Buffer): Buffer {
-  const header = Buffer.alloc(44)
-  header.write('RIFF', 0)
-  header.writeUInt32LE(36 + pcm.length, 4)
-  header.write('WAVEfmt ', 8)
-  header.writeUInt32LE(16, 16)
-  header.writeUInt16LE(1, 20)
-  header.writeUInt16LE(1, 22)
-  header.writeUInt32LE(SAMPLE_RATE, 24)
-  header.writeUInt32LE(SAMPLE_RATE * 2, 28)
-  header.writeUInt16LE(2, 32)
-  header.writeUInt16LE(16, 34)
-  header.write('data', 36)
-  header.writeUInt32LE(pcm.length, 40)
-  return Buffer.concat([header, pcm])
 }
 
 function openAIError(status?: number, code?: unknown): string {
@@ -221,103 +203,11 @@ function realtime(
   }
 }
 
-function whisper(
-  key: string,
-  silenceMs: number,
-  callbacks: RecognitionCallbacks
-): OpenAIRecognition {
-  let disposed = false
-  let finishing = false
-  let running = false
-  let buffers: Buffer[] = []
-  const queue: Buffer[] = []
-  let controller: AbortController | undefined
-  async function drain() {
-    if (running || disposed) return
-    running = true
-    try {
-      while (queue.length && !disposed) {
-        const pcm = queue.shift()!
-        controller = new AbortController()
-        const timeout = setTimeout(() => controller?.abort(), 30000)
-        try {
-          const form = new FormData()
-          form.append('model', 'whisper-1')
-          form.append(
-            'file',
-            new Blob([new Uint8Array(pcmWav(pcm))], { type: 'audio/wav' }),
-            'speech.wav'
-          )
-          // Use the existing HTTP transport, including the user's proxy settings.
-          const { apiFetch } = await import('./api-fetch')
-          const response = await apiFetch(WHISPER_URL, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${key}` },
-            body: form,
-            signal: controller.signal
-          })
-          if (disposed) return
-          if (!response.ok) {
-            callbacks.error(openAIError(response.status))
-            return
-          }
-          const json = (await response.json()) as { text?: unknown }
-          if (disposed) return
-          if (typeof json.text !== 'string') {
-            callbacks.error(openAIError())
-            return
-          }
-          if (json.text.trim()) callbacks.sentence(json.text.trim(), true)
-        } finally {
-          clearTimeout(timeout)
-          controller = undefined
-        }
-      }
-    } catch {
-      if (!disposed) callbacks.error(openAIError())
-    } finally {
-      running = false
-      if (finishing && !disposed) callbacks.finished()
-    }
-  }
-  const detector = turnDetector(
-    silenceMs,
-    (pcm) => buffers.push(pcm),
-    () => {
-      if (queue.length >= 8) {
-        callbacks.error('Whisper 转录积压，请检查网络后重新开始监听')
-        return
-      }
-      queue.push(Buffer.concat(buffers))
-      buffers = []
-      void drain()
-    }
-  )
-  return {
-    start: callbacks.ready,
-    append: detector.append,
-    finish() {
-      finishing = true
-      detector.finish()
-      if (!running && !queue.length) callbacks.finished()
-    },
-    dispose() {
-      disposed = true
-      queue.length = 0
-      buffers = []
-      controller?.abort()
-    }
-  }
-}
-
 export function createOpenAIRecognition(
-  provider: 'openai-realtime' | 'openai-whisper',
   key: string,
   silenceMs: number | undefined,
   callbacks: RecognitionCallbacks
 ): OpenAIRecognition {
   const silence = Math.min(6000, Math.max(200, silenceMs ?? 800))
-  return provider === 'openai-realtime'
-    ? realtime(key, silence, callbacks)
-    : whisper(key, silence, callbacks)
+  return realtime(key, silence, callbacks)
 }

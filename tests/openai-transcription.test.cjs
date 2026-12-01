@@ -8,7 +8,7 @@ for (let i = 0; i < VOICE.length; i += 2) VOICE.writeInt16LE(3000, i)
 const SILENCE = Buffer.alloc(3200)
 const PREFIX = 'conversation.item.input_audio_transcription.'
 
-function harness(fetcher) {
+function harness() {
   const sockets = [],
     events = [],
     handlers = new Map(),
@@ -47,8 +47,7 @@ function harness(fetcher) {
     electron: {
       ipcMain: { handle: (k, v) => handlers.set(k, v), on: (k, v) => handlers.set(k, v) }
     },
-    ws: Socket,
-    './api-fetch': { apiFetch: fetcher }
+    ws: Socket
   })
   api.onConversationSentence((...args) => sentences.push(args))
   const start = (provider, sources = ['system']) =>
@@ -75,9 +74,8 @@ test('provider selection never reuses the other provider key', () => {
   const keys = { dashscopeApiKey: 'alibaba', openaiTranscriptionApiKey: ' openai ' }
   assert.equal(voiceApiKey(keys), 'alibaba')
   assert.equal(voiceApiKey({ ...keys, transcriptionProvider: 'openai-realtime' }), 'openai')
-  assert.equal(voiceApiKey({ ...keys, transcriptionProvider: 'openai-whisper' }), 'openai')
   assert.equal(
-    voiceApiKey({ dashscopeApiKey: 'alibaba', transcriptionProvider: 'openai-whisper' }),
+    voiceApiKey({ dashscopeApiKey: 'alibaba', transcriptionProvider: 'openai-realtime' }),
     ''
   )
   assert.equal(normalizeTranscriptionProvider('unknown'), 'dashscope')
@@ -127,35 +125,6 @@ test('Realtime drains a final turn on stop', async () => {
   assert.deepEqual(h.sentences, [['Tail.', true, 'system']])
 })
 
-test('Whisper uploads one 16 kHz WAV per speech turn and drains in order', async () => {
-  const requests = []
-  const h = harness(async (url, options) => {
-    requests.push({ url, options })
-    return new Response(JSON.stringify({ text: 'Question ' + requests.length }), { status: 200 })
-  })
-  await h.start('openai-whisper')
-  h.audio('system', SILENCE)
-  assert.equal(requests.length, 0)
-  h.turn('system')
-  h.audio('system', VOICE) // stop commits this incomplete turn as well
-  await h.stop()
-  assert.equal(h.sockets.length, 0)
-  assert.equal(requests.length, 2)
-  const { url, options } = requests[0]
-  assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions')
-  assert.equal(options.headers.Authorization, 'Bearer test-key')
-  assert.equal(options.body.get('model'), 'whisper-1')
-  const wav = Buffer.from(await options.body.get('file').arrayBuffer())
-  assert.equal(wav.toString('ascii', 0, 4), 'RIFF')
-  assert.equal(wav.readUInt32LE(24), 16000)
-  assert.equal(wav.readUInt16LE(22), 1)
-  assert.equal(wav.readUInt32LE(40), wav.length - 44)
-  assert.deepEqual(h.sentences, [
-    ['Question 1', true, 'system'],
-    ['Question 2', true, 'system']
-  ])
-})
-
 test('OpenAI failure closes both sources and does not disclose server error text', async () => {
   const h = harness()
   await h.start('openai-realtime', ['system', 'microphone'])
@@ -164,14 +133,4 @@ test('OpenAI failure closes both sources and does not disclose server error text
   const error = h.events.find((e) => e[0] === 'transcription-error')[1]
   assert.match(error, /OpenAI API Key 无效/)
   assert(!error.includes('secret-key'))
-})
-
-test('Whisper request failure stops recognition without crashing', async () => {
-  const h = harness(async () => new Response('private server message', { status: 429 }))
-  const ended = new Promise((resolve) => h.api.onTranscriptionEnd(resolve))
-  await h.start('openai-whisper')
-  h.turn('system')
-  await ended
-  assert.equal(h.api.isTranscriptionRunning('conversation'), false)
-  assert.match(h.events.find((e) => e[0] === 'transcription-error')[1], /额度或速率限制/)
 })
