@@ -40,6 +40,7 @@ src/
 ├── main/                    # Electron main process
 │   ├── index.ts             # App entry: lifecycle, error handling, app.whenReady()
 │   ├── legacy-name.ts       # Imported first: moves the userData folder named after the old package name
+│   ├── single-instance.ts   # Single-instance lock (`requestSingleInstanceLock`) and restoring the existing window on relaunch
 │   ├── main-window.ts       # BrowserWindow creation (frameless, transparent, always-on-top)
 │   ├── toolbar-window.ts    # Overlay toolbar window: bounds/visibility/opacity glued to main window, width from its buttons
 │   ├── mini-bar-window.ts   # 极简悬浮条 window: free-standing, shown instead of the main window and toolbar
