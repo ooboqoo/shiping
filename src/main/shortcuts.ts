@@ -1279,7 +1279,7 @@ type ShortcutPage = 'any' | 'mode' | 'screenshot' | 'conversation'
  * `isShortcutLive`). `page`: the pages its callback acts on. `hidden`: it is
  * also there to be used while the window is hidden. `window`: it acts on the
  * window itself, so it never outlives the window being shown. `voice`: it
- * needs the DashScope key. A new action needs an entry here too
+ * needs the selected speech service's key. A new action needs an entry here too
  */
 const SHORTCUT_SCOPES: Record<
   string,

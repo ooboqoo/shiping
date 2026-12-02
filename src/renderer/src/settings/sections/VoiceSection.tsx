@@ -8,19 +8,24 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useSettingsStore } from '@/lib/store/settings'
-import { normalizeTranscriptionProvider } from '../../../../shared/transcription'
+import {
+  DEFAULT_TRANSCRIPTION_PROVIDER,
+  TRANSCRIPTION_PROVIDERS,
+  normalizeTranscriptionProvider,
+  transcriptionProvider,
+  voiceKeyLabel
+} from '../../../../shared/transcription'
 import { Advanced, Field, SecretInput, SettingsCard } from '../components'
+
+const PROVIDERS = Object.entries(TRANSCRIPTION_PROVIDERS)
 
 /** Speech recognition, shared by both modes: 截图模式 attaches it, 对话模式 is built on it */
 export function VoiceSection() {
-  const {
-    transcriptionProvider,
-    dashscopeApiKey,
-    openaiTranscriptionApiKey,
-    audioInputDeviceId,
-    audioOutputDeviceId,
-    updateSetting
-  } = useSettingsStore()
+  const settings = useSettingsStore()
+  const { audioInputDeviceId, audioOutputDeviceId, updateSetting } = settings
+  const provider = normalizeTranscriptionProvider(settings.transcriptionProvider)
+  const info = transcriptionProvider(settings)
+  const keyValue = settings[info.keyField]
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([])
 
   useEffect(() => {
@@ -40,10 +45,10 @@ export function VoiceSection() {
       <div className="space-y-4">
         <Field
           label="语音识别服务"
-          note="截图模式和对话模式共用。切换后重新开始监听生效；音频会发送给所选服务，请确认对话参与者同意并遵守相关规定。"
+          note="截图模式和对话模式共用，重新开始监听后生效。音频会发给所选服务，请先征得对话参与者同意"
         >
           <Select
-            value={transcriptionProvider}
+            value={provider}
             onValueChange={(value) =>
               updateSetting('transcriptionProvider', normalizeTranscriptionProvider(value))
             }
@@ -52,61 +57,40 @@ export function VoiceSection() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="dashscope">百炼 Fun-ASR（默认）</SelectItem>
-              <SelectItem value="openai-realtime">OpenAI Realtime（低延迟）</SelectItem>
+              {PROVIDERS.map(([id, { name }]) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                  {id === DEFAULT_TRANSCRIPTION_PROVIDER && '（默认）'}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </Field>
-        {transcriptionProvider === 'dashscope' ? (
-          <Field
-            label="百炼平台 API Key"
-            note={
-              <>
-                从阿里云
-                <a
-                  href="https://bailian.console.aliyun.com/cn-beijing?tab=model#/api-key"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-0.5 text-blue-700 hover:underline"
-                >
-                  百炼平台
-                </a>
-                获取；对话模式必填，截图模式不用语音转录可跳过
-              </>
-            }
-          >
-            <SecretInput
-              value={dashscopeApiKey}
-              onChange={(value) => updateSetting('dashscopeApiKey', value)}
-              placeholder="输入百炼平台 API Key"
-            />
-          </Field>
-        ) : (
-          <Field
-            label="OpenAI API Key"
-            note={
-              <>
-                在{' '}
-                <a
-                  href="https://platform.openai.com/api-keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-700 hover:underline"
-                >
-                  OpenAI 平台
-                </a>{' '}
-                创建，与 AI 模型配置独立。 使用 gpt-live-transcribe 实时流式识别；需可访问 OpenAI
-                Realtime WebSocket，按 OpenAI API 计费。
-              </>
-            }
-          >
-            <SecretInput
-              value={openaiTranscriptionApiKey}
-              onChange={(value) => updateSetting('openaiTranscriptionApiKey', value)}
-              placeholder="输入 OpenAI API Key"
-            />
-          </Field>
-        )}
+        <Field
+          label={info.keyLabel}
+          note={
+            <>
+              从
+              <a
+                href={info.keyURL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-0.5 text-blue-700 hover:underline"
+              >
+                {info.keySite}
+              </a>
+              获取；对话模式必填，截图模式不用语音转录可跳过
+              {info.note && `。${info.note}`}
+            </>
+          }
+        >
+          <SecretInput
+            key={provider}
+            value={keyValue}
+            onChange={(value) => updateSetting(info.keyField, value)}
+            placeholder={`输入${voiceKeyLabel(settings)}`}
+          />
+        </Field>
 
         <Field
           label="对方音源"

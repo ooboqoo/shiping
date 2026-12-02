@@ -1,25 +1,24 @@
 import WebSocket from 'ws'
+import type {
+  Recognizer,
+  RecognizerCallbacks,
+  RecognizerFailure,
+  RecognizerOptions
+} from './recognizer'
 
+/**
+ * OpenAI Realtime transcription (`gpt-live-transcribe`). The model has no
+ * server-side turn detection: the client finds the end of each turn itself and
+ * commits it, deltas stream while the turn is spoken, and each committed turn
+ * gets one `completed` with its whole transcript
+ */
 const REALTIME_URL = 'wss://api.openai.com/v1/realtime?intent=transcription'
 const SAMPLE_RATE = 16000
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000
 const MAX_TURN_MS = 20000
+const PREFIX = 'conversation.item.input_audio_transcription.'
 
-interface RecognitionCallbacks {
-  ready(): void
-  sentence(text: string, final: boolean): void
-  error(message: string): void
-  finished(): void
-}
-
-export interface OpenAIRecognition {
-  start(): void
-  append(pcm: Buffer): void
-  finish(): void
-  dispose(): void
-}
-
-/** Shared client-side turn detection for OpenAI: capture remains mono PCM16 at 16 kHz. */
+/** Client-side turn detection on the captured mono PCM16 at 16 kHz; silence between turns is not sent */
 function turnDetector(silenceMs: number, append: (pcm: Buffer) => void, commit: () => void) {
   let preRoll: Buffer[] = []
   let turnMs = 0
@@ -74,25 +73,54 @@ export function pcm24k(pcm: Buffer): Buffer {
   return output
 }
 
-function openAIError(status?: number, code?: unknown): string {
-  if (status === 401 || code === 'invalid_api_key')
-    return 'OpenAI API Key 无效，请到「设置 → 语音」重新填写'
-  if (status === 403) return 'OpenAI 拒绝了语音识别，请检查账户及模型权限（HTTP 403）'
-  if (status === 429 || code === 'rate_limit_exceeded' || code === 'insufficient_quota')
-    return 'OpenAI 语音识别超出额度或速率限制，请检查账户额度后重试'
-  if (status) return `OpenAI 语音识别失败（HTTP ${status}）`
-  // Do not echo server messages that may include credentials or user speech.
-  return 'OpenAI 语音识别失败，请检查网络、API Key 和模型权限'
+const NETWORK_CODES =
+  /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE)$|CERT|SSL|TLS/
+/** Worth reconnecting an established recognition for; a wrong host or a bad certificate is not */
+const RETRYABLE_NETWORK_CODES =
+  /^(EAI_AGAIN|ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE)$/
+
+/**
+ * A failure in words the user can act on, with the status or code in brackets.
+ * The server's own message is never shown: it may echo part of the key
+ */
+function openAIFailure(status?: number, code?: unknown): RecognizerFailure {
+  const said = typeof code === 'string' && code ? code : undefined
+  const detail = status ? `（HTTP ${status}）` : said ? `（${said}）` : ''
+  if (status === 401 || said === 'invalid_api_key')
+    return {
+      message: `OpenAI API Key 无效，请到「设置 → 语音」重新填写${detail}`,
+      shared: true
+    }
+  if (status === 403)
+    return { message: `OpenAI 拒绝了语音识别，请检查账户及模型权限${detail}`, shared: true }
+  if (status === 429 || said === 'rate_limit_exceeded' || said === 'insufficient_quota')
+    return {
+      message: `OpenAI 语音识别超出额度或速率限制，请检查账户额度后重试${detail}`,
+      shared: true
+    }
+  if (status)
+    return { message: `OpenAI 语音识别连接失败${detail}`, shared: true, retryable: status >= 500 }
+  if (said && NETWORK_CODES.test(said))
+    return {
+      message: `连不上 OpenAI，请检查网络${detail}`,
+      shared: true,
+      retryable: RETRYABLE_NETWORK_CODES.test(said)
+    }
+  return {
+    message: `OpenAI 语音识别失败${detail}`,
+    retryable: said === 'server_error'
+  }
 }
 
-function realtime(
-  key: string,
-  silenceMs: number,
-  callbacks: RecognitionCallbacks
-): OpenAIRecognition {
+export function createOpenAIRecognizer(
+  { apiKey, maxSentenceSilence }: RecognizerOptions,
+  callbacks: RecognizerCallbacks
+): Recognizer {
+  const silenceMs = Math.min(6000, Math.max(200, maxSentenceSilence ?? 800))
   let socket: WebSocket | undefined
   let disposed = false
   let finishing = false
+  /** Turns committed whose transcript has not been passed on yet */
   let pending = 0
   const items = new Map<string, { partial: string; final?: string }>()
   const order: string[] = []
@@ -109,7 +137,7 @@ function realtime(
     }
   )
   const publish = () => {
-    // Final transcripts may arrive out of order; retain commit ordering.
+    // Completions of different turns may arrive out of order; pass them on in commit order
     while (order.length) {
       const id = order[0]
       const item = items.get(id)
@@ -128,9 +156,14 @@ function realtime(
     }
     if (finishing && !pending) callbacks.finished()
   }
+  const item = (id: string) => {
+    const found = items.get(id) ?? { partial: '' }
+    items.set(id, found)
+    return found
+  }
   return {
     start() {
-      socket = new WebSocket(REALTIME_URL, { headers: { Authorization: `Bearer ${key}` } })
+      socket = new WebSocket(REALTIME_URL, { headers: { Authorization: `Bearer ${apiKey}` } })
       socket.on('open', () =>
         send({
           type: 'session.update',
@@ -148,43 +181,43 @@ function realtime(
       )
       socket.on('message', (data: WebSocket.Data) => {
         if (disposed) return
+        let event
         try {
-          const event = JSON.parse(data.toString())
-          if (event.type === 'session.updated') callbacks.ready()
-          else if (
-            event.type === 'input_audio_buffer.committed' &&
-            typeof event.item_id === 'string'
-          ) {
-            if (!order.includes(event.item_id)) order.push(event.item_id)
-            publish()
-          } else if (
-            event.type === 'conversation.item.input_audio_transcription.delta' ||
-            event.type === 'conversation.item.input_audio_transcription.completed'
-          ) {
-            if (typeof event.item_id !== 'string') return
-            const item = items.get(event.item_id) ?? { partial: '' }
-            if (event.type.endsWith('.delta')) item.partial += String(event.delta ?? '')
-            else item.final = String(event.transcript ?? item.partial)
-            items.set(event.item_id, item)
-            publish()
-          } else if (
-            event.type === 'error' ||
-            event.type === 'conversation.item.input_audio_transcription.failed'
-          ) {
-            callbacks.error(openAIError(undefined, event.error?.code))
-          }
+          event = JSON.parse(data.toString())
         } catch {
-          callbacks.error(openAIError())
+          return
+        }
+        const id = typeof event.item_id === 'string' ? event.item_id : undefined
+        if (event.type === 'session.updated') callbacks.ready()
+        else if (event.type === 'input_audio_buffer.committed' && id) {
+          if (!order.includes(id)) order.push(id)
+          publish()
+        } else if (event.type === PREFIX + 'delta' && id) {
+          item(id).partial += String(event.delta ?? '')
+          publish()
+        } else if (event.type === PREFIX + 'completed' && id) {
+          const found = item(id)
+          found.final = String(event.transcript ?? found.partial)
+          publish()
+        } else if (event.type === PREFIX + 'failed' && id) {
+          // One turn lost, not the recognition: it ends as a sentence that came to nothing
+          item(id).final = ''
+          publish()
+        } else if (event.type === 'error') {
+          callbacks.error(openAIFailure(undefined, event.error?.code))
         }
       })
-      socket.on('error', (error) => {
+      socket.on('error', (error: Error & { code?: string }) => {
+        if (disposed) return
         const status = /Unexpected server response: (\d+)/.exec(error.message)?.[1]
-        if (!disposed) callbacks.error(openAIError(status ? Number(status) : undefined))
+        callbacks.error(openAIFailure(status ? Number(status) : undefined, error.code))
       })
       socket.on('close', () => {
         if (disposed) return
         if (finishing) callbacks.finished()
-        else callbacks.error('OpenAI 语音识别连接中断，请重新开始监听')
+        // Also how a session past its time limit ends
+        else
+          callbacks.error({ message: 'OpenAI 语音识别连接中断，请重新开始监听', retryable: true })
       })
     },
     append: detector.append,
@@ -196,18 +229,10 @@ function realtime(
     dispose() {
       disposed = true
       socket?.removeAllListeners()
+      // ws reports a handshake cancelled by close() asynchronously
       socket?.on('error', () => undefined)
       if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING)
         socket.close()
     }
   }
-}
-
-export function createOpenAIRecognition(
-  key: string,
-  silenceMs: number | undefined,
-  callbacks: RecognitionCallbacks
-): OpenAIRecognition {
-  const silence = Math.min(6000, Math.max(200, silenceMs ?? 800))
-  return realtime(key, silence, callbacks)
 }

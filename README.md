@@ -24,12 +24,12 @@
 
 使用前在「设置 → 语音」选择识别服务并填写对应的 API Key，点窗口顶部的「对话」切过去，按 `⌥ T`（Windows 为 `Ctrl+T`）开始监听。
 
-| 语音识别服务                                                                            | 特点                                          |
-| --------------------------------------------------------------------------------------- | --------------------------------------------- |
-| [百炼 Fun-ASR](https://help.aliyun.com/zh/model-studio/get-api-key)（默认）             | 实时识别，原有配置无需修改                    |
-| [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-transcription) | `gpt-live-transcribe`，支持流式转录、较低延迟 |
+| 语音识别服务                                                                            | 特点                                                                                                   |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [百炼 Fun-ASR](https://help.aliyun.com/zh/model-studio/get-api-key)（默认）             | 适合中文，约 0.02 元/分钟                                                                              |
+| [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-transcription) | `gpt-live-transcribe`，适合英文及多语言，按 OpenAI API 用量计费；需要能直连 OpenAI，不经过「网络代理」 |
 
-OpenAI Realtime 使用独立语音 API Key，按 API 实际用量计费。切换服务后重新开始监听。音频会发送到所选服务，请征得参与者同意并遵守相关规定。
+两家的 API Key 分开填写，和 AI 模型的 Key 也互不影响；切换服务后重新开始监听生效。音频会发给所选服务，请先征得对话参与者同意。
 
 下图是客服答疑：场景提示词在「设置 → 对话模式」里自己写，产品资料在「设置 → 资料库」里导入，提示就照着资料答，不是模型自己编的。
 
