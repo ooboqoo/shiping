@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppSettings } from '../main/settings'
 import type { AppState } from '../main/state'
+import type { ManualCopyResult } from '../main/save-code'
 import type { ListModelsOptions, ModelListResult } from '../main/model-list'
 import type { DisplayOption } from '../main/take-screenshot'
 import type { RegionPickerData } from '../main/region-picker'
@@ -306,6 +307,13 @@ const api = {
   },
   removeSolutionErrorListener: () => {
     ipcRenderer.removeAllListeners('solution-error')
+  },
+
+  onAnswerCopied: (callback: (result: ManualCopyResult) => void) => {
+    ipcRenderer.on('answer-copied', (_event, result: ManualCopyResult) => callback(result))
+  },
+  removeAnswerCopiedListener: () => {
+    ipcRenderer.removeAllListeners('answer-copied')
   },
 
   // Listen for scroll page up

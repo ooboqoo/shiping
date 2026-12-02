@@ -126,29 +126,27 @@ export function ScreenshotSection({
               onCheckedChange={(checked) => updateSetting('codeCopyToClipboard', checked)}
             />
           </Field>
-          {codeCopyToClipboard && (
-            <Field
-              label="复制内容"
-              note={
-                clipboardContent === 'answer'
-                  ? '这一轮回答的全部文字，保留 Markdown 格式，不含思考过程'
-                  : '只复制回答里的第一个代码块，可直接粘贴到编辑器；回答里没有代码时不写入'
-              }
+          <Field
+            label="复制内容"
+            note={
+              clipboardContent === 'answer'
+                ? '自动复制和快捷键复制都会复制这一轮回答的全部文字，保留 Markdown 格式，不含思考过程'
+                : '自动复制和快捷键复制都会只取这一轮回答里的第一个代码块；回答里没有代码时，自动复制不写入，快捷键复制会回退为完整回答'
+            }
+          >
+            <Select
+              value={clipboardContent}
+              onValueChange={(val) => updateSetting('clipboardContent', val as ClipboardContent)}
             >
-              <Select
-                value={clipboardContent}
-                onValueChange={(val) => updateSetting('clipboardContent', val as ClipboardContent)}
-              >
-                <SelectTrigger className="w-60 shrink-0 bg-white">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="code">第一个代码块（默认）</SelectItem>
-                  <SelectItem value="answer">完整回答</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
+              <SelectTrigger className="w-60 shrink-0 bg-white">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="code">第一个代码块（默认）</SelectItem>
+                <SelectItem value="answer">完整回答</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
       </SettingsCard>
 

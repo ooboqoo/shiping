@@ -63,7 +63,7 @@ src/
 │   ├── take-screenshot.ts   # desktopCapturer → base64 PNG of the screen under the cursor or a fixed one, cropped to `captureRegion`; `getDisplays` IPC
 │   ├── region-picker.ts     # One full-screen window per screen to drag out the capture region, or a one-off screenshot's area
 │   ├── save-screenshot.ts   # Optional auto-save of each screenshot to a folder
-│   ├── save-code.ts         # Finished answer → clipboard (first code block or all of it); first code block → source file
+│   ├── save-code.ts         # Answer → clipboard (auto on finish, or manual shortcut with full-answer fallback); first code block → source file
 │   ├── save-conversation.ts # 对话模式's conversation → one Markdown file per conversation
 │   ├── transcription.ts     # Real-time speech-to-text, one session per audio source (截图模式 text or 对话模式 sentences); Fun-ASR built in
 │   ├── recognizer.ts        # The interface every other speech service implements + their registry (`recognizerFor()`)
@@ -290,6 +290,7 @@ relay/                       # 手机同步's relay + phone page: its own packag
 - `toggle-transcription` — trigger start/stop transcription from shortcut; 对话模式 takes `true` / `false` from a phone's button, which names what it wants
 - `sync-toolbar-settings` — push what the toolbar window shows (hover dwell, theme, the buttons chosen per mode) into it
 - `transcription-text` / `transcription-error` / `transcription-stopped` / `transcription-cleared` — transcription events
+- `answer-copied` — result of the `copyAnswer` manual copy shortcut (`ManualCopyResult`)
 
 ### Zustand Stores
 
@@ -371,6 +372,7 @@ The main window is created with `resizable: false` — toggling Electron's nativ
 - Conversation history (`conversationMessages`) is maintained in `shortcuts.ts` as `ModelMessage[]`
 - Reasoning: `ai.ts` turns `fullStream` into `StreamChunk`s tagged `reasoning` or `text` (`stream.ts`); only the text goes into `conversationMessages`. 截图模式 shows it per request: `clearSolution()` opens round 0, each appended screenshot / follow-up sends `reasoning-round-start` after its separator, and each round (`reasoningRounds`, with the answer length when it began as `textStart`) renders its block above its own slice of the answer — three streaming lines, folded once the answer starts. Both modes render it with `MarkdownRenderer compact` (OpenAI's summaries open with a `**title**`), whose whole-line grid in `base.css` keeps those three lines whole. 对话模式 keeps it on the card (`HintCard.reasoning`) and shows it once the card is published, not per chunk
 - When an answer finishes naturally (not stopped, not failed), `handleFinishedAnswer()` in `save-code.ts` copies it to the clipboard (`codeCopyToClipboard`; `clipboardContent` says what: the first code block, or the whole answer as Markdown, the reasoning never) and/or saves its first code block as `<base><n>.<ext>` (extension from the fence language); both are opt-in and silent. It gets that request's answer only: an appended screenshot or a follow-up copies its own, without the earlier rounds or the `---` separators
+- The `copyAnswer` shortcut (`${platformAlt}+Shift+C`, scoped to 截图模式) manually copies the active round's answer at any point (while streaming, stopped, failed, or completed; falling back to the latest completed assistant message before new-round text arrives, never copying reasoning or `---` separators) via `copyAnswerManually()` using `clipboardContent` (always configurable under 剪贴板; `code` falls back to the full answer when no code block exists) and sends `answer-copied` for an in-window toast
 
 ### 极简悬浮条 (Mini Bar)
 

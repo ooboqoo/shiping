@@ -95,6 +95,11 @@ const defaultShortcuts: Record<string, Omit<Shortcut, 'defaultKey'>> = {
     key: isMac ? 'Alt+Shift+A' : 'CommandOrControl+Alt+A',
     category: 'Screenshot'
   },
+  copyAnswer: {
+    action: 'copyAnswer',
+    key: `${platformAlt}+Shift+C`,
+    category: 'Screenshot'
+  },
   pickCaptureRegion: {
     action: 'pickCaptureRegion',
     key: `${platformAlt}+Shift+R`,

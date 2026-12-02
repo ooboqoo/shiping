@@ -195,7 +195,7 @@ export type SnipMode = 'send' | 'ask'
 /** What to do when a saved code file would collide with an existing one */
 export type CodeNamingMode = 'sequence' | 'overwrite'
 
-/** What a finished answer puts on the clipboard: its first code block, or all of it */
+/** What auto-copy and manual copy shortcut put on the clipboard: first code block, or all of it */
 export type ClipboardContent = 'code' | 'answer'
 
 /** Immutably replace one profile, leaving the rest untouched */
@@ -332,7 +332,7 @@ interface Settings {
   codeNamingMode: CodeNamingMode
   /** 回答写完后自动复制到系统剪贴板，复制什么由 clipboardContent 决定 */
   codeCopyToClipboard: boolean
-  /** code 只复制第一个代码块，answer 复制整段回答（Markdown 原文） */
+  /** 自动复制和手动快捷键复制的内容：code 只取第一个代码块（手动无代码时回退完整回答），answer 取整段回答 */
   clipboardContent: ClipboardContent
 
   dashscopeApiKey: string

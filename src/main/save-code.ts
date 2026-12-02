@@ -250,6 +250,34 @@ export function clipboardText(answer: string, content: ClipboardContent): string
   return pickCodeBlock(answer)?.code ?? null
 }
 
+export type ManualCopyKind = 'code' | 'answer' | 'fallback'
+
+export type ManualCopyPayload = {
+  text: string
+  kind: ManualCopyKind
+}
+
+export type ManualCopyResult =
+  | { ok: true; kind: ManualCopyKind }
+  | { ok: false; reason: 'empty' | 'error' }
+
+/**
+ * Build the payload for a manual copy shortcut press. Unlike auto-copy
+ * (`clipboardText`), wanting code falls back to the full answer when no code
+ * block exists so the user still gets something on the clipboard.
+ */
+export function manualClipboardPayload(
+  answer: string,
+  content: ClipboardContent
+): ManualCopyPayload | null {
+  const trimmed = answer.trim()
+  if (!trimmed) return null
+  if (content === 'answer') return { text: trimmed, kind: 'answer' }
+  const block = pickCodeBlock(answer)
+  if (block) return { text: block.code, kind: 'code' }
+  return { text: trimmed, kind: 'fallback' }
+}
+
 /**
  * Copy a finished answer to the system clipboard, so the user can paste it
  * straight into an editor or their notes
@@ -265,6 +293,24 @@ export async function copyAnswerToClipboard(answer: string): Promise<void> {
     await clipboard.writeText(text)
   } catch (error) {
     console.error('Failed to copy the answer to the clipboard:', error)
+  }
+}
+
+/**
+ * Copy the active round's answer on demand via shortcut, ignoring the
+ * auto-copy toggle and returning the outcome for an in-window toast.
+ */
+export async function copyAnswerManually(answer: string): Promise<ManualCopyResult> {
+  const payload = manualClipboardPayload(answer, settings.clipboardContent)
+  if (!payload) return { ok: false, reason: 'empty' }
+
+  // Asynchronous since Electron 44, like navigator.clipboard
+  try {
+    await clipboard.writeText(payload.text)
+    return { ok: true, kind: payload.kind }
+  } catch (error) {
+    console.error('Failed to copy the answer manually to the clipboard:', error)
+    return { ok: false, reason: 'error' }
   }
 }
 

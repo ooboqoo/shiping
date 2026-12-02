@@ -53,3 +53,62 @@ test('the clipboard is written only with the switch on, with the chosen content'
   await code.copyAnswerToClipboard('答案是 B。')
   assert.deepEqual(code.written, [])
 })
+
+test('manualClipboardPayload extracts code, full answer, fallback, or null', () => {
+  const { manualClipboardPayload } = loadSaveCode({})
+
+  assert.deepEqual(manualClipboardPayload(ANSWER, 'code'), {
+    text: 'function twoSum(nums: number[], target: number) {}',
+    kind: 'code'
+  })
+  assert.deepEqual(manualClipboardPayload('```py\nprint(1)', 'code'), {
+    text: 'print(1)',
+    kind: 'code'
+  })
+  assert.deepEqual(manualClipboardPayload('答案是 B。', 'code'), {
+    text: '答案是 B。',
+    kind: 'fallback'
+  })
+  assert.deepEqual(manualClipboardPayload('```ts\n   \n```', 'code'), {
+    text: '```ts\n   \n```',
+    kind: 'fallback'
+  })
+  assert.deepEqual(manualClipboardPayload(ANSWER, 'answer'), {
+    text: ANSWER.trim(),
+    kind: 'answer'
+  })
+  assert.equal(manualClipboardPayload('', 'code'), null)
+  assert.equal(manualClipboardPayload('  \n\t ', 'answer'), null)
+})
+
+test('copyAnswerManually ignores auto-copy toggle and handles fallback, empty, and errors', async () => {
+  const codeMode = loadSaveCode({ codeCopyToClipboard: false, clipboardContent: 'code' })
+  assert.deepEqual(await codeMode.copyAnswerManually(ANSWER), { ok: true, kind: 'code' })
+  assert.deepEqual(await codeMode.copyAnswerManually('答案是 B。'), { ok: true, kind: 'fallback' })
+  assert.deepEqual(await codeMode.copyAnswerManually('   \n'), { ok: false, reason: 'empty' })
+  assert.deepEqual(codeMode.written, [
+    'function twoSum(nums: number[], target: number) {}',
+    '答案是 B。'
+  ])
+
+  const answerMode = loadSaveCode({ codeCopyToClipboard: false, clipboardContent: 'answer' })
+  assert.deepEqual(await answerMode.copyAnswerManually(`  ${ANSWER}  `), {
+    ok: true,
+    kind: 'answer'
+  })
+  assert.deepEqual(answerMode.written, [ANSWER.trim()])
+
+  const failing = load('src/main/save-code.ts', {
+    electron: {
+      clipboard: {
+        writeText: async () => {
+          throw new Error('clipboard busy')
+        }
+      }
+    },
+    './settings': {
+      settings: { codeCopyToClipboard: false, clipboardContent: 'code' }
+    }
+  })
+  assert.deepEqual(await failing.copyAnswerManually(ANSWER), { ok: false, reason: 'error' })
+})
