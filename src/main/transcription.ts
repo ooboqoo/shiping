@@ -2,6 +2,8 @@ import { ipcMain } from 'electron'
 import WebSocket from 'ws'
 import { randomUUID } from 'node:crypto'
 import type { AudioSource } from '../shared/conversation'
+import { normalizeTranscriptionProvider, type TranscriptionProvider } from '../shared/transcription'
+import { createOpenAIRecognition, type OpenAIRecognition } from './openai-transcription'
 
 const WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference/'
 const START_TIMEOUT_MS = 8000
@@ -20,9 +22,11 @@ export interface TranscriptionOptions {
   /** Silence (ms) that ends a sentence; the recogniser's default (1300ms) when absent */
   maxSentenceSilence?: number
   sources?: AudioSource[]
+  provider?: TranscriptionProvider
 }
 interface Session {
   socket: WebSocket | null
+  openai?: OpenAIRecognition
   taskId: string
   source: AudioSource
   apiKey: string
@@ -124,6 +128,7 @@ function cleanup() {
     session.resolveStart = undefined
     session.rejectStart = undefined
     session.resolveStop?.()
+    session.openai?.dispose()
     session.resolveStop = undefined
     detachSocket(session)
   }
@@ -230,6 +235,34 @@ function fail(session: Session, error: AsrFailure | string) {
   errorListeners.forEach((listener) => listener(message))
   cleanup()
   reportStopped()
+}
+function sendAudio(session: Session, chunk: Buffer) {
+  if (session.openai) session.openai.append(chunk)
+  else if (session.socket?.readyState === WebSocket.OPEN) session.socket.send(chunk)
+}
+function ready(session: Session) {
+  if (sessions.get(session.source) !== session || session.started) return
+  session.started = true
+  session.buffered.forEach((chunk) => sendAudio(session, chunk))
+  session.buffered = []
+  clearSessionTimers(session)
+  session.resolveStart?.()
+  session.resolveStart = undefined
+  session.rejectStart = undefined
+}
+function sentence(session: Session, text: string, final: boolean) {
+  if (sessions.get(session.source) !== session) return
+  if (purpose === 'conversation')
+    sentenceListeners.forEach((listener) => listener(text, final, session.source))
+  else {
+    // OpenAI returns separate sentences without intervening whitespace.
+    const prefix = session.openai && accumulatedText && text ? '\n' : ''
+    if (final) {
+      accumulatedText += prefix + text
+      currentPartial = ''
+    } else currentPartial = prefix + text
+    send('transcription-text', { text: getTranscriptionText(), isPartial: !final })
+  }
 }
 
 /**
@@ -418,6 +451,7 @@ function openSocket(session: Session) {
 async function startTranscription(apiKey: string, options: TranscriptionOptions = {}) {
   stopping = false
   purpose = options.purpose ?? 'screenshot'
+  const provider = normalizeTranscriptionProvider(options.provider)
   const sources: AudioSource[] =
     purpose === 'conversation'
       ? [...new Set<AudioSource>(options.sources ?? ['system'])]
@@ -446,6 +480,20 @@ async function startTranscription(apiKey: string, options: TranscriptionOptions 
             }
             owned.add(session)
             sessions.set(source, session)
+            if (provider !== 'dashscope') {
+              session.startTimer = setTimeout(
+                () => fail(session, '连接 OpenAI 超时，请检查网络'),
+                START_TIMEOUT_MS
+              )
+              session.openai = createOpenAIRecognition(apiKey, options.maxSentenceSilence, {
+                ready: () => ready(session),
+                sentence: (text, final) => sentence(session, text, final),
+                error: (message) => fail(session, message),
+                finished: () => session.resolveStop?.()
+              })
+              session.openai.start()
+              return
+            }
             openSocket(session)
           })
       )
@@ -469,12 +517,18 @@ function stopTranscription(): Promise<void> {
         (session) =>
           new Promise<void>((resolve) => {
             clearSessionTimers(session)
-            const timeout = setTimeout(resolve, 700)
+            const timeout = setTimeout(resolve, session.openai ? 5000 : 700)
             session.resolveStop = () => {
               clearTimeout(timeout)
               resolve()
             }
-            if (session.started && session.socket?.readyState === WebSocket.OPEN)
+            if (session.started && session.openai) {
+              try {
+                session.openai.finish()
+              } catch {
+                session.resolveStop()
+              }
+            } else if (session.started && session.socket?.readyState === WebSocket.OPEN)
               session.socket.send(
                 JSON.stringify({
                   header: { action: 'finish-task', task_id: session.taskId, streaming: 'duplex' },
@@ -510,6 +564,14 @@ function handleAudioChunk(chunk: ArrayBuffer, source: AudioSource = 'system') {
   const session = sessions.get(source)
   if (!session) return
   const buffer = Buffer.from(chunk)
+  if (session.started && session.openai) {
+    try {
+      session.openai.append(buffer)
+    } catch {
+      fail(session, '语音识别音频发送失败，请重新开始监听')
+    }
+    return
+  }
   const socket = session.socket
   if (session.started && socket && socket.readyState === WebSocket.OPEN) {
     if (typeof socket.bufferedAmount === 'number' && socket.bufferedAmount > MAX_BUFFERED_AMOUNT) {
