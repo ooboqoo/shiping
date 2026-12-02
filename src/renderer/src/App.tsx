@@ -73,7 +73,7 @@ export default function App() {
     return () => window.api.removeCaptureRegionPickedListener()
   }, [])
 
-  // Manual copy shortcut result: only the main window receives this event
+  // Manual copy result (shortcut, status bar, or toolbar): only the main window receives this event
   useEffect(() => {
     window.api.onAnswerCopied((result) => {
       if (result.ok) {

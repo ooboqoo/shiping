@@ -8,6 +8,7 @@ export type ToolbarActionName =
   | 'snipAppendScreenshot'
   | 'pickCaptureRegion'
   | 'stopSolutionStream'
+  | 'copyAnswer'
   | 'ignoreOrEnableMouse'
   | 'pageUp'
   | 'pageDown'
@@ -68,6 +69,7 @@ export const TOOLBAR_LAYOUT: Record<AppMode, readonly ToolbarSlot[]> = {
     off('snipAppendScreenshot'),
     on('pickCaptureRegion'),
     on('stopSolutionStream'),
+    off('copyAnswer'),
     on('toggleMiniBar'),
     ...COMMON_SLOTS,
     on('toggleTranscription'),

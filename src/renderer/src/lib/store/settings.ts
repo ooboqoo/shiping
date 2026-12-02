@@ -332,7 +332,7 @@ interface Settings {
   codeNamingMode: CodeNamingMode
   /** 回答写完后自动复制到系统剪贴板，复制什么由 clipboardContent 决定 */
   codeCopyToClipboard: boolean
-  /** 自动复制和手动快捷键复制的内容：code 只取第一个代码块（手动无代码时回退完整回答），answer 取整段回答 */
+  /** 自动复制和手动复制的内容：code 只取第一个代码块（手动无代码时回退完整回答），answer 取整段回答 */
   clipboardContent: ClipboardContent
 
   dashscopeApiKey: string

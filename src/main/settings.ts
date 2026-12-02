@@ -216,7 +216,7 @@ export const settings = {
   codeNamingMode: 'sequence' as 'sequence' | 'overwrite',
   /** Copy a finished answer to the system clipboard, what of it says `clipboardContent` */
   codeCopyToClipboard: false,
-  /** `code`: first code block (manual shortcut falls back to full answer); `answer`: full answer */
+  /** `code`: first code block (manual copy falls back to full answer); `answer`: full answer */
   clipboardContent: 'code' as ClipboardContent,
   dashscopeApiKey: '',
   transcriptionProvider: 'dashscope' as TranscriptionProvider,
@@ -241,7 +241,7 @@ export const settings = {
 
 export type AppSettings = typeof settings
 
-/** What auto-copy and manual copy shortcut put on the clipboard, see save-code.ts */
+/** What auto-copy and manual copy put on the clipboard, see save-code.ts */
 export type ClipboardContent = 'code' | 'answer'
 
 /**

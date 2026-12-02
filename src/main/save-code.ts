@@ -297,8 +297,8 @@ export async function copyAnswerToClipboard(answer: string): Promise<void> {
 }
 
 /**
- * Copy the active round's answer on demand via shortcut, ignoring the
- * auto-copy toggle and returning the outcome for an in-window toast.
+ * Copy the active round's answer on demand (shortcut, status bar, or toolbar),
+ * ignoring the auto-copy toggle and returning the outcome for an in-window toast.
  */
 export async function copyAnswerManually(answer: string): Promise<ManualCopyResult> {
   const payload = manualClipboardPayload(answer, settings.clipboardContent)

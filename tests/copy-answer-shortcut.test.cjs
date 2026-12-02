@@ -27,6 +27,7 @@ function setup(t, initialSettings = {}) {
   let onPageChange = noop
   let onViewersChanged = noop
   let screenshotCounter = 0
+  const miniBarSender = { id: 'mini-bar' }
 
   const settings = {
     codeCopyToClipboard: false,
@@ -120,7 +121,7 @@ function setup(t, initialSettings = {}) {
         miniVisible = false
       },
       isMiniBarVisible: () => miniVisible,
-      miniBarModeOf: () => null,
+      miniBarModeOf: (sender) => (sender === miniBarSender ? 'screenshot' : null),
       moveMiniBar: noop,
       updateMiniBarState: noop
     },
@@ -215,6 +216,7 @@ function setup(t, initialSettings = {}) {
   return {
     api,
     handlers,
+    miniBarSender,
     registered,
     sent,
     state,
@@ -489,4 +491,47 @@ test('useShortcutsStore merges copyAnswer onto persisted v5 shortcuts without bu
     if (previousStorage === undefined) delete global.localStorage
     else global.localStorage = previousStorage
   }
+})
+
+test('copyAnswer is an opt-in screenshot toolbar button and triggerAction respects mode and mini bar', async (t) => {
+  const { TOOLBAR_LAYOUT, MINI_BAR_LAYOUT, toolbarActions } = load('src/shared/toolbar.ts')
+
+  const screenshotSlot = TOOLBAR_LAYOUT.screenshot.find((slot) => slot.action === 'copyAnswer')
+  assert.deepEqual(screenshotSlot, { action: 'copyAnswer', defaultOn: false })
+  assert.equal(
+    TOOLBAR_LAYOUT.conversation.some((slot) => slot.action === 'copyAnswer'),
+    false
+  )
+  assert.equal(MINI_BAR_LAYOUT.screenshot.includes('copyAnswer'), false)
+  assert.equal(MINI_BAR_LAYOUT.conversation.includes('copyAnswer'), false)
+  assert.equal(toolbarActions('screenshot', {}).includes('copyAnswer'), false)
+  assert.equal(
+    toolbarActions('screenshot', { screenshot: { copyAnswer: true } }).includes('copyAnswer'),
+    true
+  )
+
+  const f = setup(t)
+  f.setSolutionStream(async function* () {
+    yield { kind: 'text', delta: 'Here:\n```py\nprint(42)\n```' }
+  })
+  await f.triggerAndWait('CommandOrControl+Enter', 'solution-complete')
+
+  // Status bar / overlay toolbar click on screenshot page copies and emits answer-copied
+  const prevCount = f.countSent('answer-copied')
+  const okScreenshot = f.handlers.get('triggerAction')({ sender: { id: 'main' } }, 'copyAnswer')
+  assert.equal(okScreenshot, true)
+  await f.waitForSent('answer-copied', prevCount)
+  assert.equal(f.clipboardWrites.at(-1), 'print(42)')
+  assert.deepEqual(f.lastCopiedEvent(), { ok: true, kind: 'code' })
+
+  // Mini bar never offers copyAnswer
+  const okMiniBar = f.handlers.get('triggerAction')({ sender: f.miniBarSender }, 'copyAnswer')
+  assert.equal(okMiniBar, false)
+
+  // Conversation mode does not offer copyAnswer
+  f.state.inCoderPage = false
+  f.state.inConversationPage = true
+  f.pageChanged()
+  const okConversation = f.handlers.get('triggerAction')({ sender: { id: 'main' } }, 'copyAnswer')
+  assert.equal(okConversation, false)
 })
