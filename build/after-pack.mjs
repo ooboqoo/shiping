@@ -13,6 +13,8 @@
 // the certificate is looked up in the default keychains, else the app is signed ad-hoc.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { Arch } from 'electron-builder'
+import { buildScreenCaptureKit, smokeScreenCaptureKit } from './screen-capture-kit.mjs'
 
 // SHA-1 of the "Interview Coder CN" certificate; a new one changes every user's TCC entry
 const CERT_SHA1 = 'CD7CAF3BDF9CE72B08E6141A7D186D1CCC9DDA3A'
@@ -27,7 +29,8 @@ function hasCertificate(keychain) {
 export default async function afterPack(context) {
   if (context.electronPlatformName !== 'darwin') return
 
-  const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
+  const { productFilename } = context.packager.appInfo
+  const appPath = path.join(context.appOutDir, `${productFilename}.app`)
   const keychain = process.env.MAC_SIGN_KEYCHAIN
   let identity = CERT_SHA1
   if (!hasCertificate(keychain)) {
@@ -42,8 +45,17 @@ export default async function afterPack(context) {
     identity = '-'
   }
 
-  const args = ['--force', '--deep', '--timestamp=none', '--sign', identity]
+  const arch = Arch[context.arch]
+  if (!arch) throw new Error(`Unknown architecture for ScreenCaptureKit: ${context.arch}`)
+  const addon = path.join(appPath, 'Contents', 'Resources', 'screen-capture-kit.node')
+  buildScreenCaptureKit(addon, arch)
+  const args = ['--force', '--timestamp=none', '--sign', identity]
   if (keychain && identity !== '-') args.push('--keychain', keychain)
-  execFileSync('codesign', [...args, appPath], { stdio: 'inherit' })
+  execFileSync('codesign', [...args, addon], { stdio: 'inherit' })
+  execFileSync('codesign', [...args, '--deep', appPath], { stdio: 'inherit' })
+  execFileSync('codesign', ['--verify', '--strict', addon], { stdio: 'inherit' })
   execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'inherit' })
+  if (arch === process.arch || arch === 'universal') {
+    smokeScreenCaptureKit(path.join(appPath, 'Contents', 'MacOS', productFilename), addon)
+  }
 }

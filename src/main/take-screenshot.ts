@@ -7,6 +7,7 @@ import {
   type NativeImage
 } from 'electron'
 import { regionToPixels, type RegionRect } from '../shared/capture-region'
+import { tryCaptureScreen } from './screen-capture-kit'
 import { settings } from './settings'
 
 /** A connected screen, as offered by the capture-screen picker in settings */
@@ -81,23 +82,25 @@ function getCaptureTarget(): { display: Display; region: RegionRect | null } {
   return { display, region: null }
 }
 
-export function takeScreenshot(): Promise<string | void> {
+export async function takeScreenshot(): Promise<string | void> {
   const mainWindow = global.mainWindow
-  if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve()
+  if (!mainWindow || mainWindow.isDestroyed()) return
 
   const { display, region } = getCaptureTarget()
   const { width, height } = display.size
 
-  return captureScreens({ width, height }, [display])
-    .then((sources) => {
-      if (sources.length === 0) return undefined
-      const { thumbnail } = findScreenSource(sources, display) ?? sources[0]
-      const image = region ? thumbnail.crop(regionToPixels(region, thumbnail.getSize())) : thumbnail
-      return image.toPNG().toString('base64')
-    })
-    .catch((error) => {
-      console.error('Error taking screenshot:', error)
-    })
+  try {
+    let frame = await tryCaptureScreen(display, new AbortController().signal)
+    if (!frame) {
+      const sources = await captureScreens({ width, height }, [display])
+      frame = (findScreenSource(sources, display) ?? sources[0])?.thumbnail
+    }
+    if (!frame) return
+    const image = region ? frame.crop(regionToPixels(region, frame.getSize())) : frame
+    return image.toPNG().toString('base64')
+  } catch (error) {
+    console.error('Error taking screenshot:', error)
+  }
 }
 
 /**

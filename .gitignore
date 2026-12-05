@@ -1,6 +1,7 @@
 node_modules
 out
 dist
+build/compiled/
 .DS_Store
 .eslintcache
 *.log*
