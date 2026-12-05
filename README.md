@@ -16,6 +16,8 @@
 
 按 `⌥ Enter`（Windows 为 `Ctrl+Enter`）截取屏幕，视觉模型流式给出解答。题目一屏放不下就按 `⌥⇧ Enter`（Windows 为 `Ctrl+Shift+Enter`）追加截图，也可以追问，上下文连续。
 
+macOS 14 及以上的整屏截图和固定区域截图优先使用 ScreenCaptureKit，采集时会排除识屏自己的窗口。原生采集不可用时，应用会自动改用 Electron 截图。
+
 ![截图模式演示](docs/demo-videos/1-screenshot-mode.gif)
 
 ### 对话模式
@@ -126,6 +128,8 @@ npm run dev         # 开发模式运行
 npm run build:mac   # 打包 macOS 安装包
 npm run build:win   # 打包 Windows 安装包
 ```
+
+macOS 打包需要提供 macOS 14 或更新 SDK 的 Xcode 命令行工具和带 Node-API 头文件的 Node.js。打包时会自动编译和签名截图模块。开发时可在 `npm run dev` 前运行 `npm run build:screen-capture`，编译模块并确认 Electron 能加载它。
 
 可以在项目根目录创建 `.env` 预配置 AI 平台，启动时作为默认值：
 
