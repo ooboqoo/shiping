@@ -81,7 +81,32 @@ function getCaptureTarget(): { display: Display; region: RegionRect | null } {
   return { display, region: null }
 }
 
-export function takeScreenshot(): Promise<string | void> {
+export interface CapturedScreenshot {
+  /** Full-size base64 PNG for the model and optional local save. */
+  png: string
+  /** Base64 PNG for the gallery's 160px tiles. */
+  preview: string
+}
+
+const GALLERY_PREVIEW_MAX_EDGE = 320
+
+function encodeScreenshot(image: NativeImage): CapturedScreenshot | undefined {
+  const png = image.toPNG().toString('base64')
+  if (!png) return undefined
+
+  const { width, height } = image.getSize()
+  const scale = GALLERY_PREVIEW_MAX_EDGE / Math.max(width, height)
+  if (scale >= 1) return { png, preview: png }
+
+  const thumbnail = image.resize({
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+    quality: 'best'
+  })
+  return { png, preview: thumbnail.toPNG().toString('base64') || png }
+}
+
+export function takeScreenshot(): Promise<CapturedScreenshot | void> {
   const mainWindow = global.mainWindow
   if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve()
 
@@ -93,7 +118,7 @@ export function takeScreenshot(): Promise<string | void> {
       if (sources.length === 0) return undefined
       const { thumbnail } = findScreenSource(sources, display) ?? sources[0]
       const image = region ? thumbnail.crop(regionToPixels(region, thumbnail.getSize())) : thumbnail
-      return image.toPNG().toString('base64')
+      return encodeScreenshot(image)
     })
     .catch((error) => {
       console.error('Error taking screenshot:', error)
@@ -105,13 +130,16 @@ export function takeScreenshot(): Promise<string | void> {
  * screenshot takeScreenshot() would make of it: sized in DIPs, not physical
  * pixels, so it costs the model what the same area of a full capture would.
  */
-export function cropScreenshot(capture: NativeImage, display: Display, area: RegionRect): string {
+export function cropScreenshot(
+  capture: NativeImage,
+  display: Display,
+  area: RegionRect
+): CapturedScreenshot | undefined {
   const { width, height } = regionToPixels(area, display.size)
-  return capture
+  const image = capture
     .crop(regionToPixels(area, capture.getSize()))
     .resize({ width, height, quality: 'best' })
-    .toPNG()
-    .toString('base64')
+  return encodeScreenshot(image)
 }
 
 /** Connected screens, numbered left to right so the list matches the desk */

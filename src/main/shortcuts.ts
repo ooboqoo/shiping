@@ -28,7 +28,7 @@ import {
   moveMiniBar,
   updateMiniBarState
 } from './mini-bar-window'
-import { takeScreenshot } from './take-screenshot'
+import { takeScreenshot, type CapturedScreenshot } from './take-screenshot'
 import { pickCaptureRegion, pickScreenshot } from './region-picker'
 import type { CaptureRegion } from '../shared/capture-region'
 import { saveScreenshotToDisk } from './save-screenshot'
@@ -124,7 +124,7 @@ let screenshotRequestId = 0
 let conversationMessages: ModelMessage[] = []
 /** Streamed text of the active screenshot round (never reasoning, no `---` separators) */
 let currentRoundAnswer = ''
-let recentScreenshots: string[] = [] // 最近截图，水平预览 (限5张)
+let recentPreviews: string[] = [] // 最近截图的缩略图 (限5张)
 /** Every screenshot in the current conversation, including the ones dropped from the preview */
 let screenshotCount = 0
 let hasAppendSeparator = false
@@ -198,13 +198,18 @@ function setSnipSession(active: boolean): void {
  * any answer still streaming are left alone, so a cancel changes nothing.
  * Any other screenshot sent meanwhile replaces it, and so does leaving the page
  */
-let pendingSnip: { image: string; append: boolean } | null = null
+let pendingSnip: { screenshot: CapturedScreenshot; append: boolean } | null = null
 
 function setPendingSnip(next: typeof pendingSnip): void {
   if (!pendingSnip && !next) return
   pendingSnip = next
   const mainWindow = global.mainWindow
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('snip-question', next)
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(
+      'snip-question',
+      next && { image: next.screenshot.png, append: next.append }
+    )
+  }
 }
 
 /**
@@ -811,12 +816,12 @@ const retrievalQuery = (transcription: string, question: string): string =>
  */
 async function startScreenshotConversation(
   mainWindow: BrowserWindow,
-  screenshotData: string,
+  { png, preview }: CapturedScreenshot,
   question = ''
 ) {
   // A screenshot held for its question is overtaken by this one
   setPendingSnip(null)
-  saveScreenshotToDisk(screenshotData)
+  saveScreenshotToDisk(png)
   const transcriptionText = getTranscriptionText()
   if (transcriptionText) {
     clearTranscriptionText()
@@ -832,20 +837,19 @@ async function startScreenshotConversation(
         },
         {
           type: 'image',
-          image: screenshotData
+          image: png
         }
       ]
     }
   ]
 
   const streamContext = beginStream()
-  recentScreenshots = [screenshotData]
+  recentPreviews = [preview]
   screenshotCount = 1
   hasAppendSeparator = false
   mainWindow.webContents.send('solution-clear')
   updateMobileAnswer({ id: mobileAnswer.id + 1, text: '', screenshots: screenshotCount })
-  mainWindow.webContents.send('screenshots-updated', recentScreenshots, screenshotCount)
-  mainWindow.webContents.send('screenshot-taken', screenshotData)
+  mainWindow.webContents.send('screenshots-updated', recentPreviews, screenshotCount)
   await runAnswer(
     mainWindow,
     streamContext,
@@ -867,11 +871,11 @@ async function startScreenshotConversation(
  */
 async function appendToConversation(
   mainWindow: BrowserWindow,
-  screenshotData: string,
+  { png, preview }: CapturedScreenshot,
   question = ''
 ) {
   setPendingSnip(null)
-  saveScreenshotToDisk(screenshotData)
+  saveScreenshotToDisk(png)
   const transcriptionText = getTranscriptionText()
   if (transcriptionText) {
     clearTranscriptionText()
@@ -887,18 +891,16 @@ async function appendToConversation(
       },
       {
         type: 'image',
-        image: screenshotData
+        image: png
       }
     ]
   })
 
   const streamContext = beginStream()
 
-  recentScreenshots.push(screenshotData)
-  recentScreenshots = recentScreenshots.slice(-5) // 限5张
+  recentPreviews = [...recentPreviews.slice(-4), preview]
   screenshotCount += 1
-  mainWindow.webContents.send('screenshot-taken', screenshotData)
-  mainWindow.webContents.send('screenshots-updated', recentScreenshots, screenshotCount)
+  mainWindow.webContents.send('screenshots-updated', recentPreviews, screenshotCount)
   updateMobileAnswer({ screenshots: screenshotCount })
   if (!hasAppendSeparator) {
     sendAnswerChunk(mainWindow, '\n\n---\n\n')
@@ -1008,11 +1010,11 @@ const callbacks: Record<string, () => void> = {
     // Timing covers the whole wait the user experiences: capture + request + render
     startTiming()
     const requestId = ++screenshotRequestId
-    const screenshotData = await takeScreenshot()
+    const screenshot = await takeScreenshot()
     // Overtaken by a newer screenshot, or stopped, while capturing
     if (requestId !== screenshotRequestId) return
-    if (!screenshotData || mainWindow.isDestroyed()) return
-    await startScreenshotConversation(mainWindow, screenshotData)
+    if (!screenshot || mainWindow.isDestroyed()) return
+    await startScreenshotConversation(mainWindow, screenshot)
   },
 
   /**
@@ -1037,14 +1039,14 @@ const callbacks: Record<string, () => void> = {
     mainWindow.focus()
     setSnipSession(true)
     if (picked.ask) {
-      setPendingSnip({ image: picked.image, append: false })
+      setPendingSnip({ screenshot: picked.screenshot, append: false })
       return
     }
     // The wait starts when the drag ends, not while the user is still picking
     startTiming()
     // A screenshot still being captured from before the drag ended loses to this one
     screenshotRequestId++
-    await startScreenshotConversation(mainWindow, picked.image)
+    await startScreenshotConversation(mainWindow, picked.screenshot)
   },
 
   // Append screenshot for continuous capture (if conversation exists)
@@ -1063,11 +1065,11 @@ const callbacks: Record<string, () => void> = {
     startTiming()
 
     const requestId = ++screenshotRequestId
-    const screenshotData = await takeScreenshot()
+    const screenshot = await takeScreenshot()
     // Overtaken by a newer screenshot, or stopped, while capturing
     if (requestId !== screenshotRequestId) return
-    if (!screenshotData || mainWindow.isDestroyed()) return
-    await appendToConversation(mainWindow, screenshotData)
+    if (!screenshot || mainWindow.isDestroyed()) return
+    await appendToConversation(mainWindow, screenshot)
   },
 
   /**
@@ -1098,13 +1100,13 @@ const callbacks: Record<string, () => void> = {
     mainWindow.focus()
     setSnipSession(true)
     if (picked.ask) {
-      setPendingSnip({ image: picked.image, append: true })
+      setPendingSnip({ screenshot: picked.screenshot, append: true })
       return
     }
     startTiming()
     // A screenshot still being captured from before the drag ended loses to this one
     screenshotRequestId++
-    await appendToConversation(mainWindow, picked.image)
+    await appendToConversation(mainWindow, picked.screenshot)
   },
 
   // Stop current AI solution stream, or 对话模式's hints
@@ -1562,9 +1564,9 @@ ipcMain.handle('sendSnipQuestion', (_event, question: string) => {
   const text = typeof question === 'string' ? question.trim() : ''
   // Appending needs a conversation; a new screenshot started one or none was left
   if (pending.append && conversationMessages.length > 0) {
-    void appendToConversation(mainWindow, pending.image, text)
+    void appendToConversation(mainWindow, pending.screenshot, text)
   } else {
-    void startScreenshotConversation(mainWindow, pending.image, text)
+    void startScreenshotConversation(mainWindow, pending.screenshot, text)
   }
 })
 

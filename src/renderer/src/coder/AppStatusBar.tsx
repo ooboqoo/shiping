@@ -25,7 +25,7 @@ export function AppStatusBar() {
   const {
     isLoading: isReceivingSolution,
     setIsLoading,
-    screenshotData,
+    screenshotTotal,
     solutionChunks,
     setDurationMs
   } = useSolutionStore()
@@ -36,12 +36,12 @@ export function AppStatusBar() {
   const [questionInput, setQuestionInput] = useState('')
   const elapsed = useElapsed()
   const snipSession = useSnipSession()
-  const hasActiveConversation = screenshotData && solutionChunks.length > 0
+  const hasActiveConversation = screenshotTotal > 0 && solutionChunks.length > 0
   // Esc 隐藏窗口 is a hint after 新开对话, and Esc works exactly while it is shown: not
   // while the answer streams, nor with the hints hidden, nor with the follow-up
   // dialog open (Esc closes that instead)
   const canDismiss =
-    snipSession && !!hasActiveConversation && !isReceivingSolution && !hideShortcutHints
+    snipSession && hasActiveConversation && !isReceivingSolution && !hideShortcutHints
   // Come here by 框选识别, the next part is likelier framed too; unless that key was cleared
   const append =
     snipSession && shortcuts.snipAppendScreenshot?.key

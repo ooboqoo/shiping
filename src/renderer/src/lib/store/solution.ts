@@ -41,7 +41,6 @@ interface SolutionState {
   liveRound: number | null
   /** Collapse state the user chose per round; rounds not here follow the stream */
   roundUi: Record<number, RoundUi>
-  screenshotData: string | null
   /**
    * The conversation's thumbnails, as main last sent them (it keeps the last 5).
    * In the store for the same reason as the rounds: the page remounts after a
@@ -68,7 +67,6 @@ interface SolutionStore extends SolutionState {
   /** The user clicked a round's header: pin it to the state they picked */
   setRoundOpen: (index: number, open: boolean) => void
   setSolutionChunks: (chunks: string[]) => void
-  setScreenshotData: (data: string | null) => void
   setRecentScreenshots: (screenshots: string[], total: number) => void
   /** `title` heads the banner, `AI_ERROR_TITLE` when absent */
   setErrorMessage: (message: string | null, title?: string) => void
@@ -83,7 +81,6 @@ const defaultState: SolutionState = {
   reasoningRounds: [],
   liveRound: null,
   roundUi: {},
-  screenshotData: null,
   recentScreenshots: [],
   screenshotTotal: 0,
   errorMessage: null,
@@ -131,9 +128,6 @@ export const useSolutionStore = create<SolutionStore>()((set) => ({
   setSolutionChunks: (chunks) => {
     set({ solutionChunks: chunks })
   },
-  setScreenshotData: (data) => {
-    set({ screenshotData: data })
-  },
   setRecentScreenshots: (screenshots, total) => {
     set({ recentScreenshots: screenshots, screenshotTotal: total })
   },
@@ -148,7 +142,6 @@ export const useSolutionStore = create<SolutionStore>()((set) => ({
     // apply, and round 0 opens so the text to come is paired with the reasoning
     // to come
     set({
-      screenshotData: null,
       recentScreenshots: [],
       screenshotTotal: 0,
       solutionChunks: [],

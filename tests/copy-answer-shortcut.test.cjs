@@ -17,6 +17,7 @@ function setup(t, initialSettings = {}) {
   const registered = new Map()
   const sent = []
   const clipboardWrites = []
+  const savedScreenshots = []
   let clipboardImpl = async (text) => {
     clipboardWrites.push(text)
   }
@@ -27,6 +28,7 @@ function setup(t, initialSettings = {}) {
   let onPageChange = noop
   let onViewersChanged = noop
   let screenshotCounter = 0
+  let pickedScreenshot = null
   const miniBarSender = { id: 'mini-bar' }
 
   const settings = {
@@ -37,6 +39,13 @@ function setup(t, initialSettings = {}) {
     dashscopeApiKey: '',
     ...initialSettings
   }
+  const { saveScreenshotToDisk } = load('src/main/save-screenshot.ts', {
+    'node:fs/promises': {
+      mkdir: async () => {},
+      writeFile: async (_path, bytes) => savedScreenshots.push(bytes)
+    },
+    './settings': { settings, screenshotSaveDir: () => 'fixture-screenshots' }
+  })
 
   const unconfiguredStream = () => {
     throw new Error('Unexpected stream call')
@@ -52,6 +61,7 @@ function setup(t, initialSettings = {}) {
       return this.visible
     },
     isFocused: () => false,
+    focus: noop,
     getPosition: () => [100, 100],
     setPosition: noop,
     setOpacity: noop,
@@ -69,7 +79,7 @@ function setup(t, initialSettings = {}) {
     },
     webContents: {
       send: (channel, ...args) => {
-        sent.push([channel, ...args])
+        sent.push([channel, ...structuredClone(args)])
       }
     }
   }
@@ -126,10 +136,19 @@ function setup(t, initialSettings = {}) {
       updateMiniBarState: noop
     },
     './take-screenshot': {
-      takeScreenshot: async () => `img-${++screenshotCounter}`
+      takeScreenshot: async () => {
+        const index = ++screenshotCounter
+        return {
+          png: Buffer.from(`original-${index}`).toString('base64'),
+          preview: Buffer.from(`preview-${index}`).toString('base64')
+        }
+      }
     },
-    './region-picker': { pickCaptureRegion: async () => null },
-    './save-screenshot': { saveScreenshotToDisk: noop },
+    './region-picker': {
+      pickCaptureRegion: async () => null,
+      pickScreenshot: async () => pickedScreenshot
+    },
+    './save-screenshot': { saveScreenshotToDisk },
     './ai': {
       getSolutionStream: (messages, signal, query) =>
         solutionStreamFactory(messages, signal, query),
@@ -222,6 +241,7 @@ function setup(t, initialSettings = {}) {
     state,
     settings,
     clipboardWrites,
+    savedScreenshots,
     mockNow,
     setClipboardImpl: (fn) => {
       clipboardImpl = fn
@@ -234,6 +254,9 @@ function setup(t, initialSettings = {}) {
     },
     setGeneralStream: (fn) => {
       generalStreamFactory = fn
+    },
+    setPickedScreenshot: (picked) => {
+      pickedScreenshot = picked
     },
     setViewers: (watching) => {
       viewers = watching
@@ -249,6 +272,77 @@ function setup(t, initialSettings = {}) {
     copyKey
   }
 }
+
+test('the gallery retains five previews while model history and saved images keep every original', async (t) => {
+  const f = setup(t, { screenshotAutoSave: true })
+  const modelImages = []
+  async function* stream(messages) {
+    modelImages.push(
+      messages.flatMap(({ content }) =>
+        Array.isArray(content)
+          ? content.filter((part) => part.type === 'image').map(({ image }) => image)
+          : []
+      )
+    )
+    yield { kind: 'text', delta: 'answer' }
+  }
+  f.setSolutionStream(stream)
+  f.setGeneralStream(stream)
+
+  await f.triggerAndWait('CommandOrControl+Enter', 'solution-complete')
+  for (let next = 2; next <= 6; next++) {
+    await f.triggerAndWait('CommandOrControl+Shift+Enter', 'solution-complete')
+  }
+
+  const originals = Array.from({ length: 6 }, (_, index) => Buffer.from(`original-${index + 1}`))
+  const previews = Array.from({ length: 6 }, (_, index) =>
+    Buffer.from(`preview-${index + 1}`).toString('base64')
+  )
+  const gallery = f.sent.filter(([channel]) => channel === 'screenshots-updated')
+  assert.equal(gallery.length, 6)
+  assert.deepEqual(gallery[0], ['screenshots-updated', previews.slice(0, 1), 1])
+  assert.deepEqual(gallery[4], ['screenshots-updated', previews.slice(0, 5), 5])
+  assert.deepEqual(gallery[5], ['screenshots-updated', previews.slice(1), 6])
+  assert.equal(f.countSent('screenshot-taken'), 0)
+  assert.deepEqual(
+    modelImages[0],
+    originals.slice(0, 1).map((bytes) => bytes.toString('base64'))
+  )
+  assert.deepEqual(
+    modelImages[5],
+    originals.map((bytes) => bytes.toString('base64'))
+  )
+  assert.deepEqual(f.savedScreenshots, originals)
+})
+
+test('a snip held for a question keeps the full dialog image and the gallery gets its preview', async (t) => {
+  const f = setup(t, { screenshotAutoSave: true })
+  const bytes = Buffer.from('original snip')
+  const png = bytes.toString('base64')
+  const preview = Buffer.from('preview snip').toString('base64')
+  f.setPickedScreenshot({ screenshot: { png, preview }, ask: true })
+  f.setSolutionStream(async function* ([message]) {
+    assert.equal(message.content.find(({ type }) => type === 'image').image, png)
+    yield { kind: 'text', delta: 'answer' }
+  })
+
+  f.api.runShortcutAction('snipScreenshot')
+  await f.waitForSent('snip-question', 0)
+  assert.deepEqual(
+    f.sent.find(([channel]) => channel === 'snip-question'),
+    ['snip-question', { image: png, append: false }]
+  )
+  assert.equal(f.countSent('screenshots-updated'), 0)
+  assert.deepEqual(f.savedScreenshots, [])
+
+  f.handlers.get('sendSnipQuestion')(null, 'Question')
+  await f.waitForSent('solution-complete', 0)
+  assert.deepEqual(
+    f.sent.find(([channel]) => channel === 'screenshots-updated'),
+    ['screenshots-updated', [preview], 1]
+  )
+  assert.deepEqual(f.savedScreenshots, [bytes])
+})
 
 test('copyAnswer scope is live only on screenshot page when visible/miniBar/mobile-viewed and not recording', (t) => {
   const f = setup(t)

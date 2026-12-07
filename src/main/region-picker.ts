@@ -7,7 +7,8 @@ import {
   captureScreens,
   cropScreenshot,
   findScreenSource,
-  settingsResolution
+  settingsResolution,
+  type CapturedScreenshot
 } from './take-screenshot'
 
 /**
@@ -53,8 +54,7 @@ interface Picked {
 
 /** A one-off screenshot, and whether the user wants to ask about it first */
 export interface PickedScreenshot {
-  /** base64 PNG */
-  image: string
+  screenshot: CapturedScreenshot
   ask: boolean
 }
 
@@ -103,8 +103,8 @@ export async function pickScreenshot({
 } = {}): Promise<PickedScreenshot | null> {
   const picked = await pick('screenshot', null, append, askFirst)
   if (!picked) return null
-  const image = cropScreenshot(picked.picker.capture, picked.picker.display, picked.region)
-  return { image, ask: picked.shift !== askFirst }
+  const screenshot = cropScreenshot(picked.picker.capture, picked.picker.display, picked.region)
+  return screenshot ? { screenshot, ask: picked.shift !== askFirst } : null
 }
 
 /**

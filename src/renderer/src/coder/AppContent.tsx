@@ -12,8 +12,7 @@ const SCROLL_OFFSET = 120
 
 export function AppContent() {
   const {
-    screenshotData,
-    recentScreenshots,
+    recentScreenshots: screenshots,
     screenshotTotal,
     solutionChunks,
     reasoningRounds,
@@ -21,7 +20,6 @@ export function AppContent() {
     roundUi,
     errorMessage,
     errorTitle,
-    setScreenshotData,
     setRecentScreenshots,
     setIsLoading,
     addSolutionChunk,
@@ -70,11 +68,6 @@ export function AppContent() {
   }, [])
 
   useEffect(() => {
-    // Listen for screenshot events (latest)
-    window.api.onScreenshotTaken((data: string) => {
-      setScreenshotData(data)
-    })
-
     // Listen for screenshots-updated events (gallery)
     window.api.onScreenshotsUpdated((screenshots: string[], total: number) => {
       setRecentScreenshots(screenshots, total)
@@ -125,7 +118,6 @@ export function AppContent() {
     // Cleanup listeners on unmount
     return () => {
       discardPendingChunks()
-      window.api.removeScreenshotListener()
       window.api.removeScreenshotsUpdatedListener()
       window.api.removeSolutionChunkListener()
       window.api.removeReasoningChunkListener()
@@ -135,7 +127,6 @@ export function AppContent() {
       window.api.removeSolutionClearListener()
     }
   }, [
-    setScreenshotData,
     setRecentScreenshots,
     clearSolution,
     setIsLoading,
@@ -202,11 +193,6 @@ export function AppContent() {
       window.api.removeScrollPageDownListener()
     }
   }, [])
-
-  // `screenshots-updated` always accompanies `screenshot-taken`; the fallback only
-  // covers a render that lands between the two
-  const screenshots =
-    recentScreenshots.length > 0 ? recentScreenshots : screenshotData ? [screenshotData] : []
 
   // Stable between chunks, so the memoized renderer skips the renders caused by
   // the rest of the solution store (loading flag, timing, errors)
@@ -276,7 +262,7 @@ export function AppContent() {
       ) : (
         <Screenshots
           screenshots={screenshots}
-          total={Math.max(screenshotTotal, screenshots.length)}
+          total={screenshotTotal}
           display={screenshotDisplay}
         />
       )}

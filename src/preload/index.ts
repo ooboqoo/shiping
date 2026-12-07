@@ -238,17 +238,6 @@ const api = {
     ipcRenderer.removeAllListeners('solution-duration')
   },
 
-  // Listen for screenshot events
-  onScreenshotTaken: (callback: (screenshotData: string) => void) => {
-    ipcRenderer.on('screenshot-taken', (_event, screenshotData) => {
-      callback(screenshotData)
-    })
-  },
-  // Remove screenshot listener
-  removeScreenshotListener: () => {
-    ipcRenderer.removeAllListeners('screenshot-taken')
-  },
-
   // Listen for solution chunks
   onSolutionChunk: (callback: (chunk: string) => void) => {
     ipcRenderer.on('solution-chunk', (_event, chunk) => {
