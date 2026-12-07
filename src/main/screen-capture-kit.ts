@@ -30,7 +30,7 @@ const RETRY_DELAY_MS = 30_000
 let addon: CaptureAddon | null | undefined
 let displayRevision = 0
 let filter: { id: number; width: number; height: number; handle: unknown } | undefined
-let pending: Promise<NativeImage> | undefined
+let pending: Promise<NativeImage | undefined> | undefined
 let retryAfter = 0
 
 function loadAddon(): CaptureAddon | null {
@@ -60,13 +60,15 @@ async function readScreen(
   native: CaptureAddon,
   { id, size: { width, height } }: CaptureDisplay,
   signal: AbortSignal
-): Promise<NativeImage> {
+): Promise<NativeImage | undefined> {
   const revision = displayRevision
   let selected = filter
   if (!selected || selected.id !== id || selected.width !== width || selected.height !== height) {
     const handle = await native.prepare(id, width, height)
     signal.throwIfAborted()
     if (revision !== displayRevision) throw new Error('Display configuration changed')
+    // The app may be absent from shareable content while all its windows are hidden.
+    if (handle === null) return undefined
     selected = { id, width, height, handle }
     filter = selected
   }

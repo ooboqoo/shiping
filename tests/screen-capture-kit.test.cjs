@@ -98,6 +98,21 @@ test('screen permission can become available without using a stale result', asyn
   assert.equal(addon.capture.mock.callCount(), 1)
 })
 
+test('a missing app to exclude uses one fallback and can prepare a filter on the next capture', async (t) => {
+  let ownAppListed = false
+  const prepare = t.mock.fn(async () => (ownAppListed ? {} : null))
+  const { addon, tryCaptureScreen } = fixture(t, { overrides: { prepare } })
+  const { signal } = new AbortController()
+
+  assert.equal(await tryCaptureScreen(display, signal), undefined)
+  assert.equal(addon.capture.mock.callCount(), 0)
+
+  ownAppListed = true
+  assert.equal(await tryCaptureScreen(display, signal), nativeImage)
+  assert.equal(prepare.mock.callCount(), 2)
+  assert.equal(addon.capture.mock.callCount(), 1)
+})
+
 test('a missing native module uses the Electron fallback on later captures without loading again', async (t) => {
   const { tryCaptureScreen, loadAddon, addon } = fixture(t, {
     loadError: new Error('Native module unavailable')

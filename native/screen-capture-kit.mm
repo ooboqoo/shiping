@@ -107,7 +107,16 @@ void completeOnNodeThread(napi_env env, napi_value, void* context, void* data) {
   }
 
   napi_value value;
-  if (result->filter ? makeFilter(env, *result, &value) : makeFrame(env, *result, &value)) {
+  bool created;
+  if (result->filter) {
+    created = makeFilter(env, *result, &value);
+  } else if (result->pixels) {
+    created = makeFrame(env, *result, &value);
+  } else {
+    // An absent app is a normal fallback, not a failure to capture.
+    created = napi_get_null(env, &value) == napi_ok;
+  }
+  if (created) {
     napi_resolve_deferred(env, deferred, value);
   } else {
     reject(env, deferred, "Could not hand the ScreenCaptureKit result to Electron");
@@ -178,9 +187,9 @@ void prepareFilter(const PendingPtr& pending, SCShareableContent* content, NSErr
       }
     }
 
-    if (error || !selected || !ownApp) {
-      result->error = "Could not identify the target display and the app to exclude";
-    } else {
+    if (error || !selected) {
+      result->error = "Could not identify the target display";
+    } else if (ownApp) {
       // Exclude the application, including windows opened after it prepared the filter.
       SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:selected
                                                   excludingApplications:@[ownApp]
@@ -195,6 +204,7 @@ void prepareFilter(const PendingPtr& pending, SCShareableContent* content, NSErr
       if (filter && configuration) result->filter.reset(new (std::nothrow) Filter{filter, configuration});
       if (!result->filter) result->error = "Could not prepare the ScreenCaptureKit filter";
     }
+    // If ScreenCaptureKit still omits the app, do not make an unfiltered capture.
   }
   deliver(pending, std::move(result));
 }
@@ -218,8 +228,9 @@ napi_value prepare(napi_env env, napi_callback_info info) {
 
   napi_value promise = nullptr;
   if (auto pending = createPromise(env, &promise)) {
+    // Include off-screen windows so a hidden app can still be found by PID.
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO
-        onScreenWindowsOnly:YES
+        onScreenWindowsOnly:NO
         completionHandler:^(SCShareableContent* content, NSError* error) {
           prepareFilter(pending, content, error, displayId, width, height);
         }];
