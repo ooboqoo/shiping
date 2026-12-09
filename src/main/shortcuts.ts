@@ -1,5 +1,5 @@
 import { app, globalShortcut, ipcMain, screen } from 'electron'
-import type { BrowserWindow } from 'electron'
+import type { BrowserWindow, Rectangle } from 'electron'
 import type { ModelMessage } from 'ai'
 import { applyContentProtection } from './window-privacy'
 import {
@@ -415,6 +415,35 @@ function enterMiniBar(mainWindow: BrowserWindow) {
   syncShortcuts()
 }
 
+/** Minimum vertical slice of the main window kept inside the display so its title bar stays reachable */
+const MIN_VISIBLE_HEADER = 48
+
+/**
+ * Keep keyboard window movement from pushing the main window's title bar above
+ * the menu bar / top edge (e.g. negative Y on macOS) or off the bottom edge,
+ * while still allowing movement across stacked or side-by-side displays.
+ */
+export function clampMovedPosition(
+  bounds: Rectangle,
+  dx: number,
+  dy: number,
+  workAreas: Rectangle[]
+): [number, number] {
+  const nextX = bounds.x + dx
+  const rawY = bounds.y + dy
+  if (workAreas.length === 0) return [nextX, rawY]
+
+  const overlapping = workAreas.filter(
+    (area) => area.x < nextX + bounds.width && area.x + area.width > nextX
+  )
+  const areas = overlapping.length > 0 ? overlapping : workAreas
+  const minTop = Math.min(...areas.map((area) => area.y))
+  const maxBottom = Math.max(...areas.map((area) => area.y + area.height))
+  const maxTop = Math.max(minTop, maxBottom - MIN_VISIBLE_HEADER)
+  const nextY = Math.min(Math.max(rawY, minTop), maxTop)
+  return [nextX, nextY]
+}
+
 /** The 极简悬浮条 stands in for the hidden main window, so it is the one moved */
 function moveMainWindowBy(dx: number, dy: number) {
   if (isMiniBarOn) {
@@ -423,8 +452,16 @@ function moveMainWindowBy(dx: number, dy: number) {
   }
   const mainWindow = global.mainWindow
   if (!mainWindow || mainWindow.isDestroyed()) return
-  const [x, y] = mainWindow.getPosition()
-  mainWindow.setPosition(x + dx, y + dy)
+  const bounds = mainWindow.getBounds()
+  const workAreas = screen
+    .getAllDisplays()
+    .map((display) => display.workArea ?? display.bounds)
+    .filter(
+      (area): area is Rectangle =>
+        !!area && typeof area.y === 'number' && typeof area.height === 'number'
+    )
+  const [nextX, nextY] = clampMovedPosition(bounds, dx, dy, workAreas)
+  mainWindow.setPosition(nextX, nextY)
 }
 
 function exitMiniBar(mainWindow: BrowserWindow) {
