@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { registerStealthWindow } from './window-privacy'
 import {
@@ -111,21 +111,42 @@ function createToolbarWindow(parent: BrowserWindow): void {
   }
 }
 
-/** Park the toolbar right above the main window, kept inside the current display */
+/**
+ * Park the toolbar right above the main window, kept inside the current display.
+ * When the main window sits against the top edge with no room above it, place
+ * the toolbar below the main window (or against the bottom of the work area if
+ * the window fills the screen) so it never covers the main window's header bar.
+ */
+export function computeToolbarBounds(
+  mainBounds: Rectangle,
+  workArea: Rectangle,
+  widthPx: number
+): Rectangle {
+  const width = Math.min(widthPx, workArea.width)
+  const height = Math.min(TOOLBAR_HEIGHT, workArea.height)
+  const x = Math.min(Math.max(mainBounds.x, workArea.x), workArea.x + workArea.width - width)
+  const aboveY = mainBounds.y - height - TOOLBAR_INSET
+  const belowY = mainBounds.y + mainBounds.height + TOOLBAR_INSET
+  const workBottom = workArea.y + workArea.height
+  let y: number
+  if (aboveY >= workArea.y) {
+    y = aboveY
+  } else if (belowY + height <= workBottom) {
+    y = belowY
+  } else {
+    y = Math.max(workArea.y, workBottom - height)
+  }
+  return { x, y, width, height }
+}
+
+/** Park the toolbar alongside the main window, kept inside the current display */
 function syncToolbarBounds(): void {
   if (!toolbarWindow || toolbarWindow.isDestroyed()) return
   if (!ownerWindow || ownerWindow.isDestroyed()) return
 
   const mainBounds = ownerWindow.getBounds()
   const workArea = screen.getDisplayMatching(mainBounds).workArea
-  const width = Math.min(toolbarWidthPx, workArea.width)
-  const height = Math.min(TOOLBAR_HEIGHT, workArea.height)
-  toolbarWindow.setBounds({
-    x: Math.min(Math.max(mainBounds.x, workArea.x), workArea.x + workArea.width - width),
-    y: Math.max(workArea.y, mainBounds.y - height - TOOLBAR_INSET),
-    width,
-    height
-  })
+  toolbarWindow.setBounds(computeToolbarBounds(mainBounds, workArea, toolbarWidthPx))
 }
 
 /** Show the toolbar only if the renderer asked for it and the main window is on screen */
