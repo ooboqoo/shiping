@@ -70,6 +70,7 @@ src/
 │   ├── recognizer.ts        # The interface every other speech service implements + their registry (`recognizerFor()`)
 │   ├── openai-transcription.ts # OpenAI Realtime (`gpt-live-transcribe`) recognizer: client-side turn detection, 16 → 24 kHz
 │   ├── window-resize.ts     # Cursor-tracking resize for the frameless windows
+│   ├── window-bounds.ts     # clampMovedPosition(): where a keyboard move may put the main window
 │   ├── tray.ts              # Tray icon (menu bar / notification area): click = 框选识别, right-click menu (`hideTrayIcon`)
 │   ├── auto-updater.ts      # New releases, announced in the window: Windows installs via electron-updater, macOS links to the page
 │   └── index.d.ts           # global.mainWindow type declaration
@@ -180,6 +181,7 @@ tests/                       # `npm test` (node:test) and `npm run test:proxy` (
 ├── listening.test.cjs       # Unit tests: 对话模式's start / stop races
 ├── coder-listening.test.cjs # Unit tests: 截图模式's start / stop races
 ├── cross-mode-listening.test.cjs # The real transcription.ts and capture: 截图模式 waits for 对话模式's recognition to drain
+├── toolbar-position.test.cjs # Unit tests: the toolbar above / below the main window, keyboard moves kept on screen
 └── electron-proxy.cjs       # Started by run-electron.cjs: local HTTP / SOCKS5 proxies against real sessions
 
 relay/                       # 手机同步's relay + phone page: its own package (`ws` only), not shipped in the app
@@ -332,6 +334,7 @@ A second `BrowserWindow` (`src/main/toolbar-window.ts`) that renders the `/toolb
 - Owns its own visibility state: the renderer calls `setToolbarVisible()` (main page + `showOverlayToolbar` setting), main additionally requires the main window to be visible. Never call `showInactive()` on it directly — go through `showToolbar()` / `hideToolbar()`.
 - The window exists only while `showOverlayToolbar` is on (`setToolbarEnabled()` from the settings sync): it is a renderer of its own, about 40 MB. Like the tray icon it is created by the first sync, so code reaching it must allow for no window
 - `focusable: false` so clicking a button never pulls focus away from the app underneath
+- Placed by `computeToolbarBounds()`: just above the main window, or just below it when there is no room above (the window against the top of the work area), since the toolbar is above it in z-order and would cover its header; a window too tall for either gets the toolbar at the bottom of the work area. Only the main window's display counts
 - Opacity is applied at the window level to match the main window, which applies its own via `document.body.style.opacity`
 - It is a separate renderer process, so its Zustand store is a **separate copy** that does not see changes made in the main window. Settings it needs must be pushed from main (`sync-toolbar-settings`), not read from the store.
 - Buttons carry no `title`: native tooltips are drawn outside the window and are not covered by content protection
@@ -616,7 +619,7 @@ These are read by dotenv in the main process and merged with renderer-side setti
 
 7. **Startup mode**: `main.tsx` sets the hash to `#/conversation` before rendering when `lastMode` says so; the back buttons of the settings / help pages return to `lastMode` too, except the help page's when opened from the settings nav (`state.from`), which returns there. The header's 帮助 button can be turned off (`hideHeaderHelp`); the settings nav keeps a way in.
 
-8. **Window movement**: The window can be moved via keyboard shortcuts in 200px steps (up/down/left/right), and resized by dragging its edges (see Window Resizing).
+8. **Window movement**: The window can be moved via keyboard shortcuts in 200px steps (up/down/left/right), and resized by dragging its edges (see Window Resizing). A keyboard move keeps the title bar on screen (`clampMovedPosition()` in `window-bounds.ts`): never above the top of the work area (the macOS menu bar), at least 48px above the bottom; sideways moves stay free.
 
 9. **macOS has no auto-update**: `publish: null` in electron-builder.yml for the mac target, since the build has no Apple signature (see macOS Signing). It only gets the in-window notice linking to the release page (see Update Notice).
 

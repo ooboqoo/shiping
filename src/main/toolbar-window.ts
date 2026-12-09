@@ -32,7 +32,8 @@ let toolbarWidthPx = toolbarWidth(toolbarActions('screenshot', createToolbarButt
 
 /**
  * Click-through alternative to the global shortcuts: a small always-on-top
- * window of buttons, glued above the main window and hidden along with it.
+ * window of buttons, glued above the main window (below it when the main
+ * window is against the top edge) and hidden along with it.
  *
  * The window itself exists only while the setting is on: it is a renderer of
  * its own, kept for nothing by someone who never uses it. Like the tray icon

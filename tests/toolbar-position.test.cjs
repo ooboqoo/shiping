@@ -10,65 +10,8 @@ function loadToolbar() {
   })
 }
 
-function loadShortcuts() {
-  const noop = () => {}
-  return load('src/main/shortcuts.ts', {
-    electron: {
-      app: { hide: noop },
-      globalShortcut: { register: () => true, unregister: noop, isRegistered: () => false },
-      ipcMain: { handle: noop, on: noop },
-      screen: { getAllDisplays: () => [] }
-    },
-    './window-privacy': { applyContentProtection: noop },
-    './toolbar-window': {
-      showToolbar: noop,
-      hideToolbar: noop,
-      setToolbarWanted: noop,
-      reassertToolbarTopMost: noop,
-      sendToToolbar: noop,
-      setToolbarWidth: noop,
-      setToolbarSuppressed: noop
-    },
-    './mini-bar-window': {
-      showMiniBar: noop,
-      hideMiniBar: noop,
-      isMiniBarVisible: () => false,
-      moveMiniBar: noop,
-      updateMiniBarState: noop
-    },
-    './ai': {},
-    './stream': {},
-    './settings': {
-      settings: {},
-      getModeProfile: () => ({}),
-      onSettingsChanged: noop
-    },
-    './state': { state: {}, setPageChangeHandler: noop, inModePage: () => true },
-    './take-screenshot': { takeScreenshot: noop },
-    './save-screenshot': { saveScreenshotToDisk: noop },
-    './save-code': { copyAnswerManually: noop, handleFinishedAnswer: noop },
-    './transcription': {
-      getTranscriptionText: () => '',
-      clearTranscriptionText: noop,
-      onTranscriptionStart: noop,
-      onTranscriptionError: noop,
-      onTranscriptionEnd: noop
-    },
-    './region-picker': { pickCaptureRegion: noop, pickScreenshot: noop },
-    './mobile-sync': {
-      hasMobileViewers: () => false,
-      markMobileDirty: noop,
-      onMobileCommand: noop,
-      onMobileViewersChanged: noop,
-      pageMobile: noop,
-      registerMobileSource: noop
-    },
-    './conversation': {
-      clearConversation: noop,
-      requestHint: noop,
-      stopHints: noop
-    }
-  })
+function loadWindowBounds() {
+  return load('src/main/window-bounds.ts')
 }
 
 test('computeToolbarBounds places toolbar above main window when room exists', () => {
@@ -124,7 +67,7 @@ test('computeToolbarBounds clamps horizontally and supports negative-y displays'
 })
 
 test('clampMovedPosition keeps title bar below top edge and above bottom edge', () => {
-  const { clampMovedPosition } = loadShortcuts()
+  const { clampMovedPosition } = loadWindowBounds()
   const workAreas = [{ x: 0, y: 33, width: 1470, height: 923 }]
   const bounds = { x: 200, y: 100, width: 900, height: 670 }
 
@@ -137,7 +80,7 @@ test('clampMovedPosition keeps title bar below top edge and above bottom edge', 
 })
 
 test('clampMovedPosition preserves movement across stacked and side-by-side displays', () => {
-  const { clampMovedPosition } = loadShortcuts()
+  const { clampMovedPosition } = loadWindowBounds()
   const stacked = [
     { x: 0, y: 33, width: 1470, height: 923 },
     { x: 0, y: -1080, width: 1920, height: 1080 }
