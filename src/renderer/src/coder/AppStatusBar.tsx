@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Pointer, PointerOff, OctagonX, MessageCircle } from 'lucide-react'
+import { Pointer, PointerOff, OctagonX, MessageCircle, Copy } from 'lucide-react'
 import { useSolutionStore } from '@/lib/store/solution'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useAppStore } from '@/lib/store/app'
@@ -70,6 +70,10 @@ export function AppStatusBar() {
   const handleStop = () => {
     setIsLoading(false)
     void window.api.stopSolutionStream()
+  }
+
+  const handleCopyAnswer = () => {
+    void window.api.triggerAction('copyAnswer')
   }
 
   const handleFollowUpClick = () => {
@@ -161,18 +165,31 @@ export function AppStatusBar() {
         )}
       </div>
       <div className="flex items-center space-x-4 select-none">
-        {/* Follow-up Question Button */}
+        {/* Copy Answer & Follow-up Question Buttons */}
         {hasActiveConversation && !isReceivingSolution && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleFollowUpClick}
-            className="h-7 px-3 text-xs"
-            disabled={isReceivingSolution}
-          >
-            <MessageCircle className="w-4 h-4 mr-1" />
-            追问问题
-          </Button>
+          <div className="flex items-center gap-1">
+            {/* No `title`: a native tooltip draws outside the window's content protection */}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleCopyAnswer}
+              aria-label="复制回答"
+              className="h-7 px-2.5 text-xs cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+              <span className="max-[560px]:hidden">复制回答</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleFollowUpClick}
+              className="h-7 px-3 text-xs cursor-pointer"
+              disabled={isReceivingSolution}
+            >
+              <MessageCircle className="w-4 h-4 mr-1" />
+              追问问题
+            </Button>
+          </div>
         )}
         {/* Mouse Status Indicator */}
         <div className="flex items-center">

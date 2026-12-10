@@ -6,6 +6,7 @@ import { useSolutionStore, type ReasoningRound, type RoundUi } from '@/lib/store
 import { cn } from '@/lib/utils'
 import MarkdownRenderer from '@/components/MarkdownRenderer'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
+import { ScrollPanel } from '@/components/ScrollPanel'
 
 const SCROLL_OFFSET = 120
 
@@ -19,6 +20,7 @@ export function AppContent() {
     liveRound,
     roundUi,
     errorMessage,
+    errorTitle,
     setScreenshotData,
     setRecentScreenshots,
     setIsLoading,
@@ -170,9 +172,12 @@ export function AppContent() {
     }
   }, [flushChunks, setIsLoading, setLiveRound, setErrorMessage])
 
+  // The panel's viewport: the element that actually scrolls
+  const scrollRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     window.api.onScrollPageUp(() => {
-      const container = document.getElementById('app-content')
+      const container = scrollRef.current
       if (!container) return
       container.scrollTo({
         top: container.scrollTop - window.innerHeight + SCROLL_OFFSET,
@@ -186,7 +191,7 @@ export function AppContent() {
 
   useEffect(() => {
     window.api.onScrollPageDown(() => {
-      const container = document.getElementById('app-content')
+      const container = scrollRef.current
       if (!container) return
       container.scrollTo({
         top: container.scrollTop + window.innerHeight - SCROLL_OFFSET,
@@ -220,8 +225,14 @@ export function AppContent() {
   )
 
   return (
-    // The status bar (32px) floats over the bottom: the end of the answer must clear it
-    <div id="app-content" className="px-6 pt-4 pb-12">
+    // The status bar (32px) floats over the bottom: the end of the answer must
+    // clear it, and the scrollbar ends above it rather than drawing over it
+    <ScrollPanel
+      id="app-content"
+      viewportRef={scrollRef}
+      contentClassName="px-6 pt-4 pb-12"
+      scrollbarClassName="h-[calc(100%-2rem)]"
+    >
       {/* Error Banner */}
       {errorMessage && (
         <div className="mb-4 p-3 bg-red-500/20 border border-red-500/50 rounded-lg flex items-start gap-3">
@@ -239,7 +250,7 @@ export function AppContent() {
             />
           </svg>
           <div className="flex-1 min-w-0">
-            <p className="text-red-400 font-medium text-sm">API 调用失败</p>
+            <p className="text-red-400 font-medium text-sm">{errorTitle}</p>
             <p className="text-red-300/80 text-sm mt-0.5 break-words">{errorMessage}</p>
           </div>
           <button
@@ -292,7 +303,7 @@ export function AppContent() {
           </Fragment>
         ))
       )}
-    </div>
+    </ScrollPanel>
   )
 }
 
@@ -397,7 +408,8 @@ function Screenshots({
 function ShortcutTip() {
   const { shortcuts } = useShortcutsStore()
   return (
-    <div className="flex items-center justify-center h-full text-xl text-app-muted-fg select-none">
+    // Centred in the panel: its visible height (cqh) less the content's pt-4 pb-12
+    <div className="flex items-center justify-center h-[calc(100cqh-4rem)] text-xl text-app-muted-fg select-none">
       请按下快捷键
       <ShortcutRenderer
         shortcut={shortcuts.takeScreenshot.key}

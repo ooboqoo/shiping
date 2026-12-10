@@ -8,11 +8,16 @@ function setup(t) {
   const noop = () => {}
   const state = { inCoderPage: true, inConversationPage: false, inSettingsPage: false }
   let miniVisible = false
+  const miniBarCalls = []
   const miniBarSender = {}
   let miniBarMode = 'screenshot'
   let onPageChange = noop
   let viewers = false
   let onViewersChanged = noop
+  let commandHandler = null
+  // What 对话模式's requestHint() answers: false when nothing was heard yet
+  let hintResult = true
+  const settings = { dashscopeApiKey: 'fixture' }
   let picker = async () => null
   const window = {
     position: [100, 100],
@@ -52,7 +57,11 @@ function setup(t) {
   t.mock.method(global, 'clearInterval', noop)
   const api = load('src/main/shortcuts.ts', {
     electron: {
-      app: { hide: noop },
+      app: {
+        hide: () => {
+          miniBarCalls.push('app.hide')
+        }
+      },
       ipcMain: { handle: (name, callback) => handlers.set(name, callback) },
       globalShortcut: {
         register: (key) => {
@@ -75,8 +84,9 @@ function setup(t) {
       setToolbarWidth: noop
     },
     './mini-bar-window': {
-      showMiniBar: () => {
+      showMiniBar: (anchor, options) => {
         miniVisible = true
+        miniBarCalls.push(['showMiniBar', anchor, options])
       },
       hideMiniBar: () => {
         miniVisible = false
@@ -92,7 +102,7 @@ function setup(t) {
     './save-code': {},
     './ai': {},
     './stream': {},
-    './conversation': {},
+    './conversation': { requestHint: () => hintResult },
     './state': {
       state,
       inModePage: () => state.inCoderPage || state.inConversationPage,
@@ -100,7 +110,7 @@ function setup(t) {
         onPageChange = fn
       }
     },
-    './settings': { settings: { dashscopeApiKey: 'fixture' }, onSettingsChanged: noop },
+    './settings': { settings, onSettingsChanged: noop },
     './transcription': {
       onTranscriptionStart: noop,
       onTranscriptionEnd: noop,
@@ -112,6 +122,10 @@ function setup(t) {
         onViewersChanged = fn
       },
       markMobileDirty: noop,
+      pageMobile: noop,
+      onMobileCommand: (fn) => {
+        commandHandler = fn
+      },
       registerMobileSource: noop
     }
   })
@@ -147,7 +161,14 @@ function setup(t) {
       viewers = watching
       onViewersChanged()
     },
+    // A phone's button press, as relay/relay.mjs hands it to the app
+    command: (action) => commandHandler(action),
+    settings,
+    setHintResult: (result) => {
+      hintResult = result
+    },
     miniVisible: () => miniVisible,
+    miniBarCalls,
     pick: (fn) => {
       picker = fn
       return handlers.get('pickCaptureRegion')()
@@ -261,4 +282,115 @@ test('mini bar clicks are checked against its own buttons, not the toolbar mode'
   assert.equal(f.miniVisible(), true)
   assert.equal(f.triggerOnMiniBar('toggleMiniBar', 'conversation'), true)
   assert.equal(f.miniVisible(), false)
+})
+
+test('a phone command off the mode pages says so instead of acting blindly', (t) => {
+  const f = setup(t)
+  // 设置页: no capture region and no page to turn
+  f.state.inCoderPage = false
+  f.state.inSettingsPage = true
+  assert.deepEqual(f.command('screenshot'), { ok: false, message: '电脑当前不在截图模式' })
+  assert.deepEqual(f.command('append'), { ok: false, message: '电脑当前不在截图模式' })
+  assert.deepEqual(f.command('pageUp'), { ok: false, message: '电脑当前没有可以翻的页' })
+  assert.deepEqual(f.command('pageDown'), { ok: false, message: '电脑当前没有可以翻的页' })
+  // The phone's press never leaves the page, unlike a shortcut
+  assert.equal(f.state.inCoderPage, false)
+  assert.equal(f.state.inConversationPage, false)
+})
+
+test('a phone tab shows its mode on the desktop, once the page is up', async (t) => {
+  const f = setup(t)
+  const sent = []
+  f.window.webContents.send = (channel, ...args) => sent.push([channel, ...args])
+  // The phone is the screen while the 极简悬浮条 is up, so its tabs still switch
+  f.trigger('toggleMiniBar')
+  sent.length = 0
+  // Already there: nothing to do
+  assert.deepEqual(await f.command('screenshotMode'), { ok: true })
+  assert.deepEqual(sent, [])
+  let answered = null
+  const result = Promise.resolve(f.command('conversationMode')).then((r) => (answered = r))
+  // Named, not toggled: two phones tapping the same tab do not switch twice
+  assert.deepEqual(sent, [['switch-mode', 'conversation']])
+  // Leaving 截图模式 reports before 对话模式's page does
+  f.state.inCoderPage = false
+  f.pageChanged()
+  await Promise.resolve()
+  assert.equal(answered, null)
+  f.state.inConversationPage = true
+  f.pageChanged()
+  assert.deepEqual(await result, { ok: true })
+})
+
+test('a phone tab says when the switch stops listening, and leaves the settings page alone', async (t) => {
+  const f = setup(t)
+  const sent = []
+  f.window.webContents.send = (channel, ...args) => sent.push([channel, ...args])
+  f.state.inCoderPage = false
+  f.state.inConversationPage = true
+  f.state.listening = 'conversation'
+  const result = f.command('screenshotMode')
+  f.state.inConversationPage = false
+  f.state.inCoderPage = true
+  f.pageChanged()
+  assert.deepEqual(await result, { ok: true, message: '已切到截图模式，监听已停止' })
+  // The settings page is in use at the desktop
+  f.state.inCoderPage = false
+  f.state.inSettingsPage = true
+  sent.length = 0
+  assert.deepEqual(await f.command('conversationMode'), {
+    ok: false,
+    message: '电脑当前在设置或帮助页，回到截图或对话模式后再切'
+  })
+  assert.deepEqual(sent, [])
+})
+
+test('a phone tab the desktop never follows is answered no', async (t) => {
+  const f = setup(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const result = f.command('conversationMode')
+  t.mock.timers.tick(3000)
+  assert.deepEqual(await result, { ok: false, message: '电脑没有切过去，请再试一次' })
+})
+
+test('对话模式 buttons on a phone: a hint, and listening started or stopped by name', (t) => {
+  const f = setup(t)
+  const sent = []
+  f.window.webContents.send = (channel, ...args) => sent.push([channel, ...args])
+  // 截图模式 on screen: nothing of 对话模式's runs
+  assert.deepEqual(f.command('hint'), { ok: false, message: '电脑当前不在对话模式' })
+  assert.deepEqual(f.command('startListening'), { ok: false, message: '电脑当前不在对话模式' })
+  assert.deepEqual(sent, [])
+  f.state.inCoderPage = false
+  f.state.inConversationPage = true
+  assert.deepEqual(f.command('hint'), { ok: true })
+  f.setHintResult(false)
+  assert.deepEqual(f.command('hint'), { ok: false, message: '还没有识别到对方说话' })
+  assert.deepEqual(f.command('startListening'), { ok: true })
+  assert.deepEqual(f.command('stopListening'), { ok: true })
+  assert.deepEqual(sent, [
+    ['toggle-transcription', true],
+    ['toggle-transcription', false]
+  ])
+  // Without the DashScope key nothing could hear the other side
+  f.settings.dashscopeApiKey = ''
+  assert.deepEqual(f.command('startListening'), {
+    ok: false,
+    message: '电脑上还没填写百炼平台 API Key，无法监听'
+  })
+})
+
+test('entering the mini bar hides the main window and returns focus before showing the bar', (t) => {
+  const f = setup(t)
+  f.window.isFocused = () => true
+  f.trigger('toggleMiniBar')
+  assert.equal(f.miniVisible(), true)
+  const showCall = f.miniBarCalls.find((c) => Array.isArray(c) && c[0] === 'showMiniBar')
+  assert.ok(showCall)
+  if (process.platform === 'darwin') {
+    const appHideIdx = f.miniBarCalls.indexOf('app.hide')
+    const showIdx = f.miniBarCalls.indexOf(showCall)
+    assert.ok(appHideIdx !== -1 && appHideIdx < showIdx)
+    assert.deepEqual(showCall[2], { afterAppHide: true })
+  }
 })

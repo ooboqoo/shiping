@@ -47,6 +47,34 @@ export interface MobileState {
   conversation: MobileConversation
 }
 
+/**
+ * What a phone may ask the desktop to do. Kept in step with `COMMANDS` in
+ * relay/relay.mjs, which refuses anything else before it reaches the app.
+ * Paging is the one the phone also does locally: its buttons move the page in
+ * front of the user at once, and the command only scrolls the desktop along.
+ * `screenshotMode` / `conversationMode` are the phone's tabs: they name the mode
+ * rather than toggle it, so two phones tapping the same tab do not switch twice.
+ * `startListening` / `stopListening` name what they want for the same reason:
+ * the button's label waits for the state, and a second tap must not undo the first.
+ */
+export type MobileCommand =
+  | 'screenshot'
+  | 'append'
+  | 'stop'
+  | 'pageUp'
+  | 'pageDown'
+  | 'screenshotMode'
+  | 'conversationMode'
+  | 'hint'
+  | 'startListening'
+  | 'stopListening'
+
+export interface MobileCommandResult {
+  ok: boolean
+  /** Shown on the phone as a toast; absent when there is nothing to say */
+  message?: string
+}
+
 export type MobileLinkState = 'off' | 'starting' | 'on' | 'error'
 
 export interface MobileSyncStatus {

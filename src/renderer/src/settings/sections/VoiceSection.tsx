@@ -8,12 +8,24 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useSettingsStore } from '@/lib/store/settings'
+import {
+  DEFAULT_TRANSCRIPTION_PROVIDER,
+  TRANSCRIPTION_PROVIDERS,
+  normalizeTranscriptionProvider,
+  transcriptionProvider,
+  voiceKeyLabel
+} from '../../../../shared/transcription'
 import { Advanced, Field, SecretInput, SettingsCard } from '../components'
+
+const PROVIDERS = Object.entries(TRANSCRIPTION_PROVIDERS)
 
 /** Speech recognition, shared by both modes: 截图模式 attaches it, 对话模式 is built on it */
 export function VoiceSection() {
-  const { dashscopeApiKey, audioInputDeviceId, audioOutputDeviceId, updateSetting } =
-    useSettingsStore()
+  const settings = useSettingsStore()
+  const { audioInputDeviceId, audioOutputDeviceId, updateSetting } = settings
+  const provider = normalizeTranscriptionProvider(settings.transcriptionProvider)
+  const info = transcriptionProvider(settings)
+  const keyValue = settings[info.keyField]
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([])
 
   useEffect(() => {
@@ -32,32 +44,57 @@ export function VoiceSection() {
     <SettingsCard Icon={Mic} title="语音">
       <div className="space-y-4">
         <Field
-          label="百炼平台 API Key"
+          label="语音识别服务"
+          note="截图模式和对话模式共用，重新开始监听后生效。音频会发给所选服务，请先征得对话参与者同意"
+        >
+          <Select
+            value={provider}
+            onValueChange={(value) =>
+              updateSetting('transcriptionProvider', normalizeTranscriptionProvider(value))
+            }
+          >
+            <SelectTrigger className="w-60 shrink-0 bg-white">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROVIDERS.map(([id, { name }]) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                  {id === DEFAULT_TRANSCRIPTION_PROVIDER && '（默认）'}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field
+          label={info.keyLabel}
           note={
             <>
-              从阿里云
+              从
               <a
-                href="https://bailian.console.aliyun.com/cn-beijing?tab=model#/api-key"
+                href={info.keyURL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-0.5 text-blue-700 hover:underline"
               >
-                百炼平台
+                {info.keySite}
               </a>
               获取；对话模式必填，截图模式不用语音转录可跳过
+              {info.note && `。${info.note}`}
             </>
           }
         >
           <SecretInput
-            value={dashscopeApiKey}
-            onChange={(value) => updateSetting('dashscopeApiKey', value)}
-            placeholder="输入百炼平台 API Key"
+            key={provider}
+            value={keyValue}
+            onChange={(value) => updateSetting(info.keyField, value)}
+            placeholder={`输入${voiceKeyLabel(settings)}`}
           />
         </Field>
 
         <Field
-          label="对方音源（截图模式也使用此输入）"
-          note="默认捕获系统音频；也可选择虚拟音频线等输入设备接收对方声音。这里的输入始终作为对方，自己的麦克风请在「对话模式」单独设置。"
+          label="对方音源"
+          note="默认捕获系统音频，即会议里对方的声音；也可以选虚拟声卡等输入设备。截图模式的语音转录也用它。自己的麦克风在「设置 → 对话模式」单独选"
         >
           <Select
             value={audioInputDeviceId || 'system'}
@@ -86,7 +123,7 @@ export function VoiceSection() {
         </Field>
 
         <Advanced defaultOpen={!!audioOutputDeviceId}>
-          <Field label="音频处理输出设备" note="保留已选输出设备；转录音频不会回放到扬声器">
+          <Field label="音频输出设备" note="识别时不播放声音，这一项不影响识别">
             <Select
               value={audioOutputDeviceId || 'default'}
               onValueChange={(val) =>

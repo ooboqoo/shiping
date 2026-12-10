@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { stopListening } from '@/conversation/listening'
 import { useSettingsStore } from '@/lib/store/settings'
 import { useTranscriptionStore } from '@/lib/store/transcription'
-import { useSolutionStore } from '@/lib/store/solution'
+import { useSolutionStore, VOICE_ERROR_TITLE } from '@/lib/store/solution'
 import { describeCaptureError, startAudioCapture, stopAudioCapture } from '@/lib/audio-capture'
 import { useModePage } from '@/lib/use-mode-page'
 
@@ -12,9 +12,17 @@ import { AppStatusBar } from './AppStatusBar'
 import { PrerequisitesChecker } from './PrerequisitesChecker'
 import { SnipQuestionDialog } from './SnipQuestionDialog'
 import { TranscriptionBar } from './TranscriptionBar'
+import {
+  voiceApiKey,
+  voiceKeyLabel,
+  normalizeTranscriptionProvider
+} from '../../../shared/transcription'
 
 export default function CoderPage() {
-  const { dashscopeApiKey } = useSettingsStore()
+  const settings = useSettingsStore()
+  const key = voiceApiKey(settings)
+  const provider = normalizeTranscriptionProvider(settings.transcriptionProvider)
+  const keyLabel = voiceKeyLabel(settings)
   const { isTranscribing, setIsTranscribing, setTranscriptionText, clearText } =
     useTranscriptionStore()
   const { setErrorMessage } = useSolutionStore()
@@ -25,8 +33,11 @@ export default function CoderPage() {
 
   // 对话模式 keeps listening while its user visits the settings; coming here
   // instead ends that conversation's recognition, whose sentences would
-  // otherwise never reach this page's transcript
+  // otherwise never reach this page's transcript. That stop drains for up to
+  // 700ms, so the flag goes at once: a toggle meanwhile must start this page's
+  // transcription (which waits for the drain), not stop the conversation again
   useEffect(() => {
+    useTranscriptionStore.getState().setIsTranscribing(false)
     void stopListening()
   }, [])
 
@@ -39,8 +50,8 @@ export default function CoderPage() {
         await window.api.stopTranscription()
         if (request === operation.current) setIsTranscribing(false)
       } else {
-        if (!dashscopeApiKey) {
-          setErrorMessage('请先在设置中配置百炼平台 API Key')
+        if (!key) {
+          setErrorMessage(`请先在设置中配置${keyLabel}`, VOICE_ERROR_TITLE)
           return
         }
         starting.current = true
@@ -54,7 +65,7 @@ export default function CoderPage() {
           await startAudioCapture()
           if (request !== operation.current) return
           phase = 'asr'
-          await window.api.startTranscription(dashscopeApiKey)
+          await window.api.startTranscription(key, { provider })
           if (request !== operation.current) return
           setIsTranscribing(true)
           setErrorMessage(null)
@@ -65,7 +76,10 @@ export default function CoderPage() {
           setErrorMessage(
             phase === 'capture'
               ? describeCaptureError('启动录音失败', err)
-              : `启动语音识别失败（${err instanceof Error ? err.message : String(err)}）`
+              : err instanceof Error
+                ? err.message
+                : String(err),
+            VOICE_ERROR_TITLE
           )
         } finally {
           if (request === operation.current) starting.current = false
@@ -77,14 +91,14 @@ export default function CoderPage() {
     return () => {
       window.api.removeToggleTranscriptionListener()
     }
-  }, [isTranscribing, dashscopeApiKey, setIsTranscribing, setErrorMessage])
+  }, [isTranscribing, key, keyLabel, provider, setIsTranscribing, setErrorMessage])
 
   useEffect(() => {
     window.api.onTranscriptionText((data) => {
       setTranscriptionText(data.text)
     })
     window.api.onTranscriptionError((message) => {
-      setErrorMessage(message)
+      setErrorMessage(message, VOICE_ERROR_TITLE)
       setIsTranscribing(false)
       stopAudioCapture()
     })

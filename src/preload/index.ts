@@ -2,19 +2,20 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppSettings } from '../main/settings'
 import type { AppState } from '../main/state'
+import type { ManualCopyResult } from '../main/save-code'
 import type { ListModelsOptions, ModelListResult } from '../main/model-list'
 import type { DisplayOption } from '../main/take-screenshot'
 import type { RegionPickerData } from '../main/region-picker'
 import type { Shortcut } from '../main/shortcuts'
 import type { CaptureRegion, RegionRect } from '../shared/capture-region'
 import type { TranscriptionOptions } from '../main/transcription'
-import type { ConversationSnapshot, HintCard, Utterance } from '../shared/conversation'
+import type { AudioSource, ConversationSnapshot, HintCard, Utterance } from '../shared/conversation'
 import type { KnowledgeDoc, KnowledgeImportResult, KnowledgePatch } from '../shared/knowledge'
 import type { ToolbarActionName, ToolbarButtons } from '../shared/toolbar'
 import type { AvailableUpdate } from '../shared/update'
 import type { MobileSyncStatus } from '../shared/mobile'
 import type { ProxySettings, ProxyDetection, ProxyTestResult } from '../shared/proxy'
-import type { ApiProfile } from '../shared/api-profile'
+import type { ApiProfile, AppMode } from '../shared/api-profile'
 import type {
   ExternalKnowledgeSettings,
   ExternalKnowledgeTestResult
@@ -153,9 +154,9 @@ const api = {
     ipcRenderer.removeAllListeners('cycle-scene')
   },
 
-  // Shortcut or toolbar asked to show the other mode (截图 ↔ 对话)
-  onSwitchMode: (callback: () => void) => {
-    ipcRenderer.on('switch-mode', () => callback())
+  // Shortcut or toolbar asked to show the other mode (截图 ↔ 对话); a phone's tab names the mode
+  onSwitchMode: (callback: (mode?: AppMode) => void) => {
+    ipcRenderer.on('switch-mode', (_event, mode?: AppMode) => callback(mode))
   },
   removeSwitchModeListener: () => {
     ipcRenderer.removeAllListeners('switch-mode')
@@ -308,6 +309,13 @@ const api = {
     ipcRenderer.removeAllListeners('solution-error')
   },
 
+  onAnswerCopied: (callback: (result: ManualCopyResult) => void) => {
+    ipcRenderer.on('answer-copied', (_event, result: ManualCopyResult) => callback(result))
+  },
+  removeAnswerCopiedListener: () => {
+    ipcRenderer.removeAllListeners('answer-copied')
+  },
+
   // Listen for scroll page up
   onScrollPageUp: (callback: () => void) => {
     ipcRenderer.on('scroll-page-up', callback)
@@ -392,6 +400,9 @@ const api = {
   requestHint: () => ipcRenderer.invoke('conversation:request-hint'),
   stopHints: () => ipcRenderer.invoke('conversation:stop-hints'),
   clearConversation: () => ipcRenderer.invoke('conversation:clear'),
+  // Starting to listen failed in the page (the audio capture, or recognition): for the phones
+  reportListenFailure: (message: string) =>
+    ipcRenderer.invoke('conversation:listen-failed', message),
   onConversationUtterance: (callback: (utterance: Utterance) => void) => {
     ipcRenderer.on('conversation-utterance', (_event, utterance: Utterance) => callback(utterance))
   },
@@ -400,6 +411,9 @@ const api = {
   },
   onConversationHint: (callback: (card: HintCard) => void) => {
     ipcRenderer.on('conversation-hint', (_event, card: HintCard) => callback(card))
+  },
+  onConversationHintRemoved: (callback: (id: number) => void) => {
+    ipcRenderer.on('conversation-hint-removed', (_event, id: number) => callback(id))
   },
   onConversationHintChunk: (callback: (id: number, chunk: string) => void) => {
     ipcRenderer.on('conversation-hint-chunk', (_event, id: number, chunk: string) =>
@@ -421,6 +435,7 @@ const api = {
       'conversation-utterance',
       'conversation-utterance-removed',
       'conversation-hint',
+      'conversation-hint-removed',
       'conversation-hint-chunk',
       'conversation-cleared',
       'conversation-notice',
@@ -449,17 +464,21 @@ const api = {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
 
   // Transcription
-  startTranscription: (apiKey: string, options?: TranscriptionOptions) =>
-    ipcRenderer.invoke('start-transcription', apiKey, options),
+  // Main rejects with words meant for the user; Electron prefixes them with
+  // `Error invoking remote method '…': Error: `, which is dropped again here
+  startTranscription: (apiKey: string, options?: TranscriptionOptions): Promise<void> =>
+    ipcRenderer.invoke('start-transcription', apiKey, options).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, ''))
+    }),
   stopTranscription: () => ipcRenderer.invoke('stop-transcription'),
-  sendTranscriptionAudioChunk: (
-    chunk: ArrayBuffer,
-    source?: import('../shared/conversation').AudioSource
-  ) => ipcRenderer.send('transcription-audio-chunk', chunk, source),
+  sendTranscriptionAudioChunk: (chunk: ArrayBuffer, source?: AudioSource) =>
+    ipcRenderer.send('transcription-audio-chunk', chunk, source),
   getTranscriptionText: () => ipcRenderer.invoke('get-transcription-text') as Promise<string>,
 
-  onToggleTranscription: (callback: () => void) => {
-    ipcRenderer.on('toggle-transcription', callback)
+  // The shortcut toggles; a phone's button says whether it wants listening on (`want`)
+  onToggleTranscription: (callback: (want?: boolean) => void) => {
+    ipcRenderer.on('toggle-transcription', (_event, want?: boolean) => callback(want))
   },
   removeToggleTranscriptionListener: () => {
     ipcRenderer.removeAllListeners('toggle-transcription')

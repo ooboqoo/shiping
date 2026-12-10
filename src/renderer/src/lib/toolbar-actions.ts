@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleStop,
+  Copy,
   Crop,
   Eraser,
   ImagePlus,
@@ -59,6 +60,7 @@ const DISPLAY: Record<
     Icon: CircleStop,
     label: { screenshot: '停止生成', conversation: '停止生成提示' }
   },
+  copyAnswer: { Icon: Copy, label: '复制回答（按设置复制代码块或整段回答）' },
   ignoreOrEnableMouse: { Icon: MousePointer2, label: '切换鼠标穿透' },
   pageUp: { Icon: ChevronUp, label: '向上翻页' },
   pageDown: { Icon: ChevronDown, label: '向下翻页' },

@@ -10,6 +10,7 @@ import {
 } from '../shared/api-profile'
 import type { HintMode } from '../shared/conversation'
 import { normalizeSummarySettings } from '../shared/conversation-summary'
+import { normalizeTranscriptionProvider, type TranscriptionProvider } from '../shared/transcription'
 import { setToolbarEnabled, setToolbarOpacity, syncToolbarSettings } from './toolbar-window'
 import { createToolbarButtons } from '../shared/toolbar'
 import { DEFAULT_PROXY, normalizeProxySettings } from '../shared/proxy'
@@ -37,6 +38,12 @@ export function onSettingsChanged(listener: SettingsListener): void {
 }
 
 ipcMain.handle('updateAppSettings', (_event, _settings) => {
+  if ('transcriptionProvider' in _settings) {
+    _settings = {
+      ..._settings,
+      transcriptionProvider: normalizeTranscriptionProvider(_settings.transcriptionProvider)
+    }
+  }
   if ('networkProxy' in _settings) {
     _settings = { ..._settings, networkProxy: normalizeProxySettings(_settings.networkProxy) }
   }
@@ -184,6 +191,12 @@ export const settings = {
   conversationSilenceMs: 800,
   /** 对话模式: a finished sentence shorter than this triggers no automatic hint */
   conversationMinChars: 4,
+  /**
+   * 对话模式: standalone filler sentences to ignore (one per line or separated by
+   * commas). Must stay falsy here: App.tsx fills blank renderer fields from
+   * main, so a truthy default would overwrite a user who intentionally cleared it.
+   */
+  conversationIgnoreWords: '',
   /** 对话模式: keep each conversation as a Markdown file, see save-conversation.ts */
   conversationAutoSave: false,
   /** Where the conversations go; blank means Documents/Shiping */
@@ -219,9 +232,13 @@ export const settings = {
   codeFileBaseName: 'Test',
   /** `sequence` appends a number (Test1, Test2); `overwrite` reuses one name */
   codeNamingMode: 'sequence' as 'sequence' | 'overwrite',
-  /** Copy the code block of a finished answer to the system clipboard */
+  /** Copy a finished answer to the system clipboard, what of it says `clipboardContent` */
   codeCopyToClipboard: false,
+  /** `code`: first code block (manual copy falls back to full answer); `answer`: full answer */
+  clipboardContent: 'code' as ClipboardContent,
   dashscopeApiKey: '',
+  transcriptionProvider: 'dashscope' as TranscriptionProvider,
+  openaiTranscriptionApiKey: '',
   /** 手机同步 over the LAN: the app serves the phone page itself, see mobile-sync.ts */
   mobileLanEnabled: false,
   /** The LAN page's secret, made by the renderer on first use; a new one voids every QR code */
@@ -241,6 +258,9 @@ export const settings = {
 }
 
 export type AppSettings = typeof settings
+
+/** What auto-copy and manual copy put on the clipboard, see save-code.ts */
+export type ClipboardContent = 'code' | 'answer'
 
 /**
  * The profile a mode sends its requests with. Until the renderer has synced

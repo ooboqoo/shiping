@@ -2,6 +2,7 @@ import { app, globalShortcut, ipcMain, screen } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ModelMessage } from 'ai'
 import { applyContentProtection } from './window-privacy'
+import { clampMovedPosition } from './window-bounds'
 import {
   showToolbar,
   hideToolbar,
@@ -19,6 +20,7 @@ import {
   type ToolbarActionName
 } from '../shared/toolbar'
 import type { AppMode } from '../shared/api-profile'
+import { voiceApiKey, voiceKeyLabel } from '../shared/transcription'
 import {
   showMiniBar,
   hideMiniBar,
@@ -31,7 +33,7 @@ import { takeScreenshot } from './take-screenshot'
 import { pickCaptureRegion, pickScreenshot } from './region-picker'
 import type { CaptureRegion } from '../shared/capture-region'
 import { saveScreenshotToDisk } from './save-screenshot'
-import { handleGeneratedCode } from './save-code'
+import { copyAnswerManually, handleFinishedAnswer } from './save-code'
 import { getSolutionStream, getFollowUpStream, getGeneralStream } from './ai'
 import { state, setPageChangeHandler, inModePage } from './state'
 import { settings, getModeProfile, onSettingsChanged } from './settings'
@@ -48,11 +50,12 @@ import { requestHint, stopHints, clearConversation } from './conversation'
 import {
   hasMobileViewers,
   markMobileDirty,
+  onMobileCommand,
   onMobileViewersChanged,
   pageMobile,
   registerMobileSource
 } from './mobile-sync'
-import type { MobileAnswer } from '../shared/mobile'
+import type { MobileAnswer, MobileCommand, MobileCommandResult } from '../shared/mobile'
 
 /**
  * `registered`: the key is held now. `available`: free, but not held, the
@@ -120,10 +123,32 @@ let screenshotRequestId = 0
 
 // Conversation history tracking
 let conversationMessages: ModelMessage[] = []
+/** Streamed text of the active screenshot round (never reasoning, no `---` separators) */
+let currentRoundAnswer = ''
 let recentScreenshots: string[] = [] // 最近截图，水平预览 (限5张)
 /** Every screenshot in the current conversation, including the ones dropped from the preview */
 let screenshotCount = 0
 let hasAppendSeparator = false
+
+/**
+ * Answer text for the manual copy shortcut: the active round's text (even while
+ * streaming, or after abort/error), falling back to the latest completed round
+ * while a follow-up / append round has not emitted any text yet.
+ */
+function getCopyableAnswer(): string {
+  if (currentRoundAnswer.trim()) return currentRoundAnswer
+  for (let i = conversationMessages.length - 1; i >= 0; i--) {
+    const message = conversationMessages[i]
+    if (
+      message.role === 'assistant' &&
+      typeof message.content === 'string' &&
+      message.content.trim()
+    ) {
+      return message.content
+    }
+  }
+  return ''
+}
 
 /** The answer as the phones see it: the same text the page accumulates from the chunks */
 const mobileAnswer: MobileAnswer = { id: 0, status: 'idle', text: '', screenshots: 0 }
@@ -369,20 +394,25 @@ function enterMiniBar(mainWindow: BrowserWindow) {
   if (isMiniBarOn) return
   setSnipSession(false)
   const hadFocus = mainWindow.isFocused()
-  isMiniBarOn = true
   // First shown where the main window was, which is where the user is looking
-  showMiniBar(softHiddenPosition ?? (mainWindow.getPosition() as [number, number]))
+  const anchor = softHiddenPosition ?? (mainWindow.getPosition() as [number, number])
+  isMiniBarOn = true
   setToolbarSuppressed(true)
   if (process.platform === 'win32') {
     softHideWindow(mainWindow)
   } else {
+    stopFrontReassert()
     stopBackgroundGuard()
     mainWindow.hide()
   }
   // The bar acts on the mode page it was folded from, and keeps 对话模式
   // listening; only from the settings or help page does it need one
   if (!inModePage()) mainWindow.webContents.send('mini-bar-entered')
+  // On macOS, `returnFocus` calls `app.hide()`, which asynchronously hides every
+  // window of the app: hide first, then let `showMiniBar` present the bar once
+  // macOS finishes hiding so the bar is not swept away along with the main window
   returnFocus(mainWindow, hadFocus)
+  showMiniBar(anchor, { afterAppHide: process.platform === 'darwin' && hadFocus })
   syncShortcuts()
 }
 
@@ -394,8 +424,8 @@ function moveMainWindowBy(dx: number, dy: number) {
   }
   const mainWindow = global.mainWindow
   if (!mainWindow || mainWindow.isDestroyed()) return
-  const [x, y] = mainWindow.getPosition()
-  mainWindow.setPosition(x + dx, y + dy)
+  const workAreas = screen.getAllDisplays().map((display) => display.workArea)
+  mainWindow.setPosition(...clampMovedPosition(mainWindow.getBounds(), dx, dy, workAreas))
 }
 
 function exitMiniBar(mainWindow: BrowserWindow) {
@@ -433,6 +463,7 @@ function abortCurrentStream(reason: AbortReason) {
  */
 function beginStream(): StreamContext {
   abortCurrentStream('new-request')
+  currentRoundAnswer = ''
   const streamContext: StreamContext = { controller: new AbortController(), reason: null }
   currentStreamContext = streamContext
   return streamContext
@@ -514,9 +545,13 @@ export function setIgnoreMouse(ignore: boolean): void {
   broadcastAppState()
 }
 
+/** Phones waiting for the mode page they asked for (`showModeForPhone()`), checked on every page change */
+const modeWaiters = new Set<() => void>()
+
 // Leaving or entering the settings page changes whether the stored preference
 // may be applied, so re-run it on every page change
 setPageChangeHandler(() => {
+  for (const check of modeWaiters) check()
   // Esc 隐藏窗口 lives on 截图模式's page; leaving it ends what it was offered for
   setSnipSession(false)
   // So does the question box of a held 框选 screenshot, which goes with the page
@@ -653,8 +688,12 @@ async function runAnswer(
   updateMobileAnswer({ status: 'streaming', error: undefined })
   try {
     const outcome = await consumeStream(createStream, streamContext.controller, (chunk) => {
-      if (chunk.kind === 'reasoning') send('reasoning-chunk', chunk.delta)
-      else sendAnswerChunk(mainWindow, chunk.delta)
+      if (chunk.kind === 'reasoning') {
+        send('reasoning-chunk', chunk.delta)
+      } else {
+        if (currentStreamContext === streamContext) currentRoundAnswer += chunk.delta
+        sendAnswerChunk(mainWindow, chunk.delta)
+      }
     })
     if (outcome.status === 'aborted') {
       // Replaced by a newer request, which has set the status already
@@ -687,6 +726,48 @@ async function runAnswer(
     // this one wound down, so ending it here would clear the new one's
     if (showLoading && !currentStreamContext) send('ai-loading-end')
   }
+}
+
+/** How long a phone's tab waits for the desktop's page to follow */
+const MODE_SWITCH_TIMEOUT = 3000
+
+/**
+ * Show a mode's page because a phone tapped its tab: the phone shows only what
+ * the desktop does, so its tabs switch the desktop. Unlike `switchMode` it
+ * names the mode, so two phones tapping the same tab do not switch twice, and
+ * it works with the 极简悬浮条 up, which is when the phone is the screen (the
+ * bar follows the page). Answered once the page is up, so a phone told yes
+ * never shows a mode the desktop does not
+ */
+function showModeForPhone(mode: AppMode): MobileCommandResult | Promise<MobileCommandResult> {
+  const mainWindow = global.mainWindow
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, message: '电脑端还没准备好，请稍后再试' }
+  }
+  // The settings and help pages are in use at the desktop; a phone does not pull them away
+  if (!inModePage()) {
+    return { ok: false, message: '电脑当前在设置或帮助页，回到截图或对话模式后再切' }
+  }
+  if (onShortcutPage(mode)) return { ok: true }
+  // 截图模式's page stops 对话模式's listening as it mounts; the phone should hear of it
+  const stopsListening = mode === 'screenshot' && state.listening === 'conversation'
+  mainWindow.webContents.send('switch-mode', mode)
+  return new Promise((resolve) => {
+    const done = (result: MobileCommandResult) => {
+      clearTimeout(timer)
+      modeWaiters.delete(check)
+      resolve(result)
+    }
+    const check = () => {
+      if (!onShortcutPage(mode)) return
+      done(stopsListening ? { ok: true, message: '已切到截图模式，监听已停止' } : { ok: true })
+    }
+    const timer = setTimeout(
+      () => done({ ok: false, message: '电脑没有切过去，请再试一次' }),
+      MODE_SWITCH_TIMEOUT
+    )
+    modeWaiters.add(check)
+  })
 }
 
 /** Ask the renderer to show the other mode; it owns the routes */
@@ -774,8 +855,8 @@ async function startScreenshotConversation(
     (answer) => {
       if (!answer) return
       conversationMessages.push({ role: 'assistant', content: answer })
-      // 答案已经写完，才处理代码（中途停止或报错不会走到这里）
-      handleGeneratedCode(answer)
+      // 答案已经写完，才复制和保存（中途停止或报错不会走到这里）
+      handleFinishedAnswer(answer)
     },
     { showLoading: true }
   )
@@ -836,8 +917,8 @@ async function appendToConversation(
     (answer) => {
       if (!answer) return
       conversationMessages.push({ role: 'assistant', content: answer })
-      // 答案已经写完，才处理代码（中途停止或报错不会走到这里）
-      handleGeneratedCode(answer)
+      // 答案已经写完，才复制和保存（中途停止或报错不会走到这里）
+      handleFinishedAnswer(answer)
     },
     { showLoading: true }
   )
@@ -855,6 +936,7 @@ export function hideMainWindow(): void {
   if (process.platform === 'win32') {
     softHideWindow(mainWindow)
   } else {
+    stopFrontReassert()
     stopBackgroundGuard()
     mainWindow.hide()
   }
@@ -868,6 +950,18 @@ ipcMain.handle('hideMainWindow', () => hideMainWindow())
 /** End the 框选识别 session once the user moves on, see `snipSession` */
 export function watchMainWindowFocus(window: BrowserWindow): void {
   window.on('blur', () => setSnipSession(false))
+}
+
+/**
+ * Step the page on the desktop, the way 上翻/下翻 do. A phone's page press calls
+ * this without `pageMobile`: it has already turned the page in front of the
+ * user, and bumping 手机's counter too would scroll the phone a second time
+ */
+function scrollPage(direction: 1 | -1): boolean {
+  const mainWindow = global.mainWindow
+  if (!mainWindow || mainWindow.isDestroyed() || !inModePage()) return false
+  mainWindow.webContents.send(direction < 0 ? 'scroll-page-up' : 'scroll-page-down')
+  return true
 }
 
 const callbacks: Record<string, () => void> = {
@@ -1020,6 +1114,13 @@ const callbacks: Record<string, () => void> = {
     else stopAnswer()
   },
 
+  copyAnswer: async () => {
+    const mainWindow = global.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed() || !state.inCoderPage) return
+    const result = await copyAnswerManually(getCopyableAnswer())
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send('answer-copied', result)
+  },
+
   /**
    * Ask the renderer to step the current mode through the saved AI profiles.
    * The list lives in the renderer store (persisted there), so main only
@@ -1062,17 +1163,11 @@ const callbacks: Record<string, () => void> = {
   },
 
   pageUp: () => {
-    const mainWindow = global.mainWindow
-    if (!mainWindow || mainWindow.isDestroyed() || !inModePage()) return
-    mainWindow.webContents.send('scroll-page-up')
-    pageMobile(-1)
+    if (scrollPage(-1)) pageMobile(-1)
   },
 
   pageDown: () => {
-    const mainWindow = global.mainWindow
-    if (!mainWindow || mainWindow.isDestroyed() || !inModePage()) return
-    mainWindow.webContents.send('scroll-page-down')
-    pageMobile(1)
+    if (scrollPage(1)) pageMobile(1)
   },
 
   moveMainWindowUp: () => moveMainWindowBy(0, -MOVE_STEP),
@@ -1137,6 +1232,76 @@ export function runShortcutAction(
   callbacks[action]()
 }
 
+/**
+ * What a phone's buttons run. Unlike a shortcut, a phone press cannot see the
+ * desktop, so every command says what happened. Only the phone's tabs switch
+ * the mode (`showModeForPhone()`): 截图/追加 off 截图模式's page are refused
+ * rather than switching, and nothing here moves the window.
+ *
+ * 截图/追加 run in the background after the answer goes out: a capture takes up
+ * to a second and the phone should not hold its button down for it. What the
+ * capture yields reaches the phone through the state sync, as it does for a
+ * shortcut press
+ */
+function runMobileCommand(
+  action: MobileCommand
+): MobileCommandResult | Promise<MobileCommandResult> {
+  switch (action) {
+    case 'screenshot':
+    case 'append': {
+      const mainWindow = global.mainWindow
+      // The capture region belongs to 截图模式's page; on another page there is
+      // nothing it would capture into
+      if (!mainWindow || mainWindow.isDestroyed() || !state.inCoderPage) {
+        return { ok: false, message: '电脑当前不在截图模式' }
+      }
+      if (!screenshotProfileReady(mainWindow)) {
+        return { ok: false, message: '截图模式使用的 AI 配置未填写 API Key' }
+      }
+      void callbacks[action === 'append' ? 'appendScreenshot' : 'takeScreenshot']()
+      return { ok: true }
+    }
+    case 'stop': {
+      const stopped = state.inConversationPage ? stopHints() : stopAnswer()
+      return stopped
+        ? { ok: true, message: '已停止生成' }
+        : { ok: false, message: '当前没有正在生成的内容' }
+    }
+    case 'pageUp':
+      return scrollPage(-1) ? { ok: true } : { ok: false, message: '电脑当前没有可以翻的页' }
+    case 'pageDown':
+      return scrollPage(1) ? { ok: true } : { ok: false, message: '电脑当前没有可以翻的页' }
+    case 'screenshotMode':
+      return showModeForPhone('screenshot')
+    case 'conversationMode':
+      return showModeForPhone('conversation')
+    case 'hint':
+      if (!state.inConversationPage) return { ok: false, message: '电脑当前不在对话模式' }
+      return requestHint() ? { ok: true } : { ok: false, message: '还没有识别到对方说话' }
+    case 'startListening':
+    case 'stopListening': {
+      const mainWindow = global.mainWindow
+      // The page that captures the audio is 对话模式's; elsewhere nothing would hear it
+      if (!mainWindow || mainWindow.isDestroyed() || !state.inConversationPage) {
+        return { ok: false, message: '电脑当前不在对话模式' }
+      }
+      const want = action === 'startListening'
+      if (want && !voiceApiKey(settings)) {
+        return { ok: false, message: `电脑上还没填写${voiceKeyLabel(settings)}，无法监听` }
+      }
+      // Answered at once: starting takes seconds, and the phone's button follows
+      // `listening` in the state; a failure reaches it as `listenError`
+      mainWindow.webContents.send('toggle-transcription', want)
+      return { ok: true }
+    }
+    default:
+      // The relay only lets the ones above through; 手机 and app out of step
+      return { ok: false, message: '不认识的操作' }
+  }
+}
+
+onMobileCommand(runMobileCommand)
+
 /** Whether 截图模式 has a conversation to append a screenshot to */
 export function hasScreenshotConversation(): boolean {
   return conversationMessages.length > 0
@@ -1149,7 +1314,7 @@ type ShortcutPage = 'any' | 'mode' | 'screenshot' | 'conversation'
  * `isShortcutLive`). `page`: the pages its callback acts on. `hidden`: it is
  * also there to be used while the window is hidden. `window`: it acts on the
  * window itself, so it never outlives the window being shown. `voice`: it
- * needs the DashScope key. A new action needs an entry here too
+ * needs the selected speech service's key. A new action needs an entry here too
  */
 const SHORTCUT_SCOPES: Record<
   string,
@@ -1167,6 +1332,7 @@ const SHORTCUT_SCOPES: Record<
   snipScreenshot: { page: 'screenshot', hidden: true },
   snipAppendScreenshot: { page: 'screenshot', hidden: true },
   appendScreenshot: { page: 'screenshot' },
+  copyAnswer: { page: 'screenshot' },
   pickCaptureRegion: { page: 'any' },
   generateHint: { page: 'conversation' },
   toggleHintMode: { page: 'conversation' },
@@ -1207,7 +1373,7 @@ let recordingShortcut = false
 function isShortcutLive(action: string): boolean {
   const scope = SHORTCUT_SCOPES[action] ?? { page: 'any' }
   if (recordingShortcut && state.inSettingsPage) return false
-  if (scope.voice && !settings.dashscopeApiKey) return false
+  if (scope.voice && !voiceApiKey(settings)) return false
   if (!onShortcutPage(scope.page)) return false
   if (isMiniBarOn && action === 'switchMode') return false
   if (scope.hidden || isMainWindowShown() || isMiniBarVisible()) return true
@@ -1333,8 +1499,12 @@ ipcMain.handle('setShortcutRecording', (_event, recording: boolean) => {
 })
 
 onSettingsChanged((previous) => {
-  // The voice actions need the DashScope key
-  if (previous.dashscopeApiKey !== settings.dashscopeApiKey) syncShortcuts()
+  // The voice actions need the selected provider's key.
+  if (
+    voiceApiKey(previous) !== voiceApiKey(settings) ||
+    previous.transcriptionProvider !== settings.transcriptionProvider
+  )
+    syncShortcuts()
   // Runs before settings.ts creates the toolbar window, which then opens at its size
   syncToolbarWidth()
 })
@@ -1442,7 +1612,7 @@ ipcMain.handle('sendFollowUpQuestion', async (_event, question: string) => {
       if (answer) {
         conversationMessages.push({ role: 'assistant', content: answer })
         // 追问也可能给出完整解法，同样处理
-        handleGeneratedCode(answer)
+        handleFinishedAnswer(answer)
       }
     },
     { showLoading: false }

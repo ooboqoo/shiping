@@ -40,6 +40,9 @@
   const jumpEl = $('jump')
   const toastEl = $('toast')
   const tabs = [...document.querySelectorAll('[data-tab]')]
+  const controlButtons = [...document.querySelectorAll('[data-command]')]
+  const listenButton = $('listen')
+  const listenLabel = $('listen-label')
 
   const escapeHtml = (text) =>
     String(text).replace(
@@ -274,8 +277,17 @@
 
   let state = null
   let tab = 'screenshot'
-  /** The desktop's mode at the last message: the view follows it when it changes */
+  /**
+   * The desktop's mode at the last message. The tab in view is always this one:
+   * the tabs switch the desktop (see Remote control), never just this page
+   */
   let desktopMode = null
+  /** The mode a tab tap asked the desktop for, shown while it is on its way */
+  let modeRequest = null
+  /** A later tab tap made while `modeRequest` is in flight, sent once it settles */
+  let queuedMode = null
+  /** Tab shown before the current request started, to revert if `desktopMode` is still unknown */
+  let modeFallback = null
   /** Where each tab was scrolled to; null scrolls to the bottom (the newest card) */
   const tabScroll = { screenshot: 0, conversation: null }
   /** What each tab last rendered (and what it last showed while in view) */
@@ -290,13 +302,15 @@
     for (const button of tabs) button.classList.toggle('active', button.dataset.tab === next)
     $('screenshot').hidden = next !== 'screenshot'
     $('conversation').hidden = next !== 'conversation'
+    // Each mode's own buttons, as on the desktop's 极简悬浮条
+    for (const button of controlButtons) {
+      if (button.dataset.mode) button.hidden = button.dataset.mode !== next
+    }
     jumpEl.hidden = true
     renderNow()
     const saved = tabScroll[next]
     scrollTo(0, saved === null ? root.scrollHeight : saved)
   }
-
-  for (const button of tabs) button.addEventListener('click', () => showTab(button.dataset.tab))
 
   /** A dot on the tab out of view whose content changed since it was last looked at */
   function markUnseen() {
@@ -419,6 +433,9 @@
     const error = !listening && conversation?.listenError
     listenErrorEl.hidden = !error
     listenErrorEl.textContent = error ? `监听出错：${error}` : ''
+    // The button says what a tap does; it waits for the state, not for its own tap
+    listenButton.setAttribute('aria-pressed', String(!!listening))
+    listenLabel.textContent = listening ? '停止监听' : '开始监听'
   }
 
   const maxScroll = () => root.scrollHeight - innerHeight
@@ -438,12 +455,142 @@
   let pageTimer = null
 
   function page(pages) {
-    const step = Math.max(innerHeight - $('topbar').offsetHeight - PAGE_OVERLAP, 100)
+    // What is in view lies between the top bar and the button row at the bottom
+    const visible = innerHeight - $('topbar').offsetHeight - $('controls').offsetHeight
+    const step = Math.max(visible - PAGE_OVERLAP, 100)
     const from = pageTarget ?? scrollY
     pageTarget = Math.min(Math.max(from + pages * step, 0), Math.max(maxScroll(), 0))
     scrollTo({ top: pageTarget, behavior: 'smooth' })
     clearTimeout(pageTimer)
     pageTimer = setTimeout(() => (pageTarget = null), 800)
+  }
+
+  // ---- Remote control ----
+
+  /** How long a button waits for the desktop's answer before saying none came */
+  const COMMAND_TIMEOUT = 8000
+  /** Commands sent and not answered yet, by id */
+  const pendingCommands = new Map()
+  let commandSeq = 0
+
+  /** The desktop answered: release the button and pass on what it said */
+  function settleCommand(id, ok, message) {
+    const pending = pendingCommands.get(id)
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pendingCommands.delete(id)
+    delete pending.button.dataset.pending
+    pending.onDone?.(ok)
+    if (!ok) toast(message || '操作失败', 2600)
+    else if (message) toast(message)
+  }
+
+  /**
+   * Ask the desktop to act, holding the button until it answers. Returns
+   * whether it went out; `onDone(ok)` runs once it is answered or given up on
+   */
+  function sendCommand(action, button, onDone) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      toast('电脑还没连上', 2000)
+      return false
+    }
+    // A second tap while one is in flight would start a second capture
+    if (button.dataset.pending === '1') return false
+    const id = ++commandSeq
+    button.dataset.pending = '1'
+    const timer = setTimeout(
+      () => settleCommand(id, false, '电脑端没有响应，请确认电脑版和中转服务都已更新'),
+      COMMAND_TIMEOUT
+    )
+    pendingCommands.set(id, { button, timer, onDone })
+    socket.send(JSON.stringify({ type: 'command', id, action }))
+    return true
+  }
+
+  const tabButton = (mode) => tabs.find((button) => button.dataset.tab === mode)
+
+  function dispatchMode(mode) {
+    const button = tabButton(mode)
+    if (!button) return false
+    const sent = sendCommand(`${mode}Mode`, button, (ok) => {
+      modeRequest = null
+      if (ok) desktopMode = mode
+      const next = queuedMode
+      queuedMode = null
+      if (next) {
+        if (next === desktopMode) {
+          modeFallback = null
+          showTab(desktopMode)
+        } else if (ok && dispatchMode(next)) {
+          return
+        } else {
+          const back = desktopMode || modeFallback
+          modeFallback = null
+          if (back) showTab(back)
+        }
+        return
+      }
+      const back = desktopMode || modeFallback
+      modeFallback = null
+      if (!ok && back) showTab(back)
+    })
+    if (!sent) return false
+    modeRequest = mode
+    return true
+  }
+
+  /**
+   * A tab switches the desktop to its mode, and the phone shows only what the
+   * desktop shows. The tab turns at once; a tap while a switch is in flight
+   * queues the latest target instead of being dropped; refused or unanswered,
+   * it turns back
+   */
+  function requestMode(mode) {
+    if (mode === tab) return
+    if (modeRequest) {
+      queuedMode = mode
+      showTab(mode)
+      return
+    }
+    const previous = tab
+    if (!dispatchMode(mode)) return
+    modeFallback = desktopMode || previous
+    showTab(mode)
+  }
+
+  for (const button of tabs) {
+    button.addEventListener('click', () => requestMode(button.dataset.tab))
+  }
+
+  /**
+   * 上翻/下翻 turns this page at once: that is what the button is for, and it
+   * works with no connection. The desktop follows when it can, and its answer
+   * needs no toast — the page in front of the user has already moved
+   */
+  function pageBoth(direction) {
+    page(direction)
+    if (!socket || socket.readyState !== WebSocket.OPEN) return
+    socket.send(
+      JSON.stringify({
+        type: 'command',
+        id: ++commandSeq,
+        action: direction < 0 ? 'pageUp' : 'pageDown'
+      })
+    )
+  }
+
+  for (const button of controlButtons) {
+    button.addEventListener('click', () => {
+      const action = button.dataset.command
+      if (action === 'pageUp') pageBoth(-1)
+      else if (action === 'pageDown') pageBoth(1)
+      // Named, not toggled: a second tap before the state shows the first one's start must not stop it
+      else if (action === 'listen') {
+        sendCommand(state?.conversation?.listening ? 'stopListening' : 'startListening', button)
+      }
+      // The others wait for the desktop to say how it went
+      else sendCommand(action, button)
+    })
   }
 
   /** Render what changed; returns whether the tab in view did */
@@ -516,10 +663,9 @@
 
   function onState(next) {
     state = next
-    if (next.mode && next.mode !== desktopMode) {
-      desktopMode = next.mode
-      showTab(next.mode)
-    }
+    if (next.mode) desktopMode = next.mode
+    // A frame sent before the desktop switched must not turn a tapped tab back
+    if (desktopMode && !modeRequest) showTab(desktopMode)
     // An older app sends no `paging`
     if (typeof next.paging === 'number') {
       if (lastPaging !== null) pendingPages += next.paging - lastPaging
@@ -608,11 +754,21 @@
         }
       } else if (message.type === 'state' && message.data) {
         onState(message.data)
+      } else if (message.type === 'command-result') {
+        settleCommand(message.id, message.ok !== false, message.message)
       }
     }
     ws.onclose = () => {
       if (socket !== ws) return
       socket = null
+      queuedMode = null
+      // The answer to whatever was in flight will not come now
+      for (const [id, pending] of pendingCommands) {
+        clearTimeout(pending.timer)
+        delete pending.button.dataset.pending
+        pendingCommands.delete(id)
+        pending.onDone?.(false)
+      }
       setStatus('offline', '重连中')
       retryLater()
     }

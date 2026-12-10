@@ -160,7 +160,7 @@ const faqs = [
     answer: (
       <span>
         语音转录功能可以实时将面试官的语音或题目朗读转为文字，辅助 AI
-        更好地理解题意。使用前需在「设置 → 语音」中配置百炼平台 API Key，然后按下
+        更好地理解题意。使用前需在「设置 → 语音」中选择识别服务并配置相应的 API Key，然后按下
         <ShortcutRenderer shortcut={`${platformAlt}+T`} className="text-xs mx-1" />
         开始/暂停转录。转录文本会在截图时自动附带提交给 AI。
         如果想根据对方说的话实时出提示、不需要截图，请用「对话模式」。
@@ -203,10 +203,12 @@ const faqs = [
     answer: (
       <span>
         可以。在「设置 → 手机同步」打开「局域网」，手机连同一个 Wi-Fi
-        扫码即可；手机用流量的话用「公网中转」，需要自己的服务器。手机只看不操作，电脑上按
+        扫码即可；手机用流量的话用「公网中转」，需要自己的服务器。手机顶部可以切换电脑的模式，底部的按钮随模式换
+        （截图 / 追加截图，或出提示 / 开始监听，加上停止生成和上翻 /
+        下翻），可以让电脑做这些动作；电脑上按
         <ShortcutRenderer shortcut="CommandOrControl+J" className="text-xs mx-1" />/
         <ShortcutRenderer shortcut="CommandOrControl+K" className="text-xs mx-1" />
-        翻页时手机跟着翻。电脑能打开、手机打不开，多半是防火墙没放行当前网络（Windows 换了 Wi-Fi
+        翻页时手机也跟着翻。电脑能打开、手机打不开，多半是防火墙没放行当前网络（Windows 换了 Wi-Fi
         后常见），也可能是手机连了访客网络或开着 VPN，处理办法见设置页的「使用须知」。
       </span>
     )

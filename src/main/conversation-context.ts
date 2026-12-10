@@ -1,5 +1,5 @@
 import type { HintCard, Utterance, ConversationContextUsage } from '../shared/conversation'
-import { NO_REPLY } from '../shared/conversation'
+import { isNoReply } from '../shared/conversation'
 import { estimateTokens } from '../shared/knowledge'
 import { normalizeSummarySettings } from '../shared/conversation-summary'
 
@@ -7,7 +7,7 @@ export const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
 
 export function answered(card: HintCard): boolean {
-  return card.status === 'done' && !!card.text.trim() && !card.text.includes(NO_REPLY)
+  return card.status === 'done' && !!card.text.trim() && !isNoReply(card.text)
 }
 
 /** Ordinals follow question chronology, independent of card allocation/rewrite order. */

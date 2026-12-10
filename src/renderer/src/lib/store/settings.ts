@@ -21,8 +21,16 @@ import {
   type AppMode,
   type ReasoningEffort
 } from '../../../../shared/api-profile'
-import type { HintMode } from '../../../../shared/conversation'
 import { normalizeSummarySettings } from '../../../../shared/conversation-summary'
+import {
+  DEFAULT_CONVERSATION_IGNORE_WORDS,
+  type ConversationAudioMode,
+  type HintMode
+} from '../../../../shared/conversation'
+import {
+  normalizeTranscriptionProvider,
+  type TranscriptionProvider
+} from '../../../../shared/transcription'
 import { DEFAULT_PROXY, normalizeProxySettings, type ProxySettings } from '../../../../shared/proxy'
 import {
   DEFAULT_EXTERNAL_KNOWLEDGE,
@@ -188,6 +196,9 @@ export type SnipMode = 'send' | 'ask'
 /** What to do when a saved code file would collide with an existing one */
 export type CodeNamingMode = 'sequence' | 'overwrite'
 
+/** What auto-copy and manual copy shortcut put on the clipboard: first code block, or all of it */
+export type ClipboardContent = 'code' | 'answer'
+
 /** Immutably replace one profile, leaving the rest untouched */
 function patchProfile(
   profiles: ApiProfile[],
@@ -292,6 +303,10 @@ interface Settings {
   showOverlayToolbar: boolean
   /** 隐藏主页面底部的快捷键提醒文字 */
   hideShortcutHints: boolean
+  /** No 帮助 button in the mode pages' title bar; the settings nav keeps a way in */
+  hideHeaderHelp: boolean
+  /** No 退出 (✕) button in the mode pages' title bar, against quitting by a stray click */
+  hideHeaderQuit: boolean
   /** Dwell time in ms before hovering a toolbar button fires it; 0 disables hover triggering */
   toolbarHoverDelay: number
   /** The toolbar buttons the user turned on or off per mode; the rest keep their default */
@@ -316,10 +331,14 @@ interface Settings {
   codeFileBaseName: string
   /** 重名时：sequence 依次编号（Test1、Test2），overwrite 覆盖同一个文件 */
   codeNamingMode: CodeNamingMode
-  /** 把 AI 生成的代码自动复制到系统剪贴板 */
+  /** 回答写完后自动复制到系统剪贴板，复制什么由 clipboardContent 决定 */
   codeCopyToClipboard: boolean
+  /** 自动复制和手动复制的内容：code 只取第一个代码块（手动无代码时回退完整回答），answer 取整段回答 */
+  clipboardContent: ClipboardContent
 
   dashscopeApiKey: string
+  transcriptionProvider: TranscriptionProvider
+  openaiTranscriptionApiKey: string
 
   /** 手机同步 over the LAN: the app serves the phone page itself */
   mobileLanEnabled: boolean
@@ -347,12 +366,16 @@ interface Settings {
   conversationSummaryRounds: number
   conversationSummaryBudget: number
   conversationHintMode: HintMode
-  conversationAudioMode: import('../../../../shared/conversation').ConversationAudioMode
+  /** 对话模式: the other side only (「设置 → 语音」's input), plus or instead of the user's own microphone */
+  conversationAudioMode: ConversationAudioMode
+  /** 对话模式: the user's own microphone; blank = the system default */
   conversationMicrophoneDeviceId: string
   /** 对话模式: silence (ms) after which the recogniser ends a sentence; shorter hints sooner */
   conversationSilenceMs: number
   /** 对话模式: a finished sentence shorter than this (punctuation aside) triggers no automatic hint */
   conversationMinChars: number
+  /** 对话模式: standalone filler sentences to ignore (newline / comma separated) */
+  conversationIgnoreWords: string
   /** 对话模式: hide the transcript column to give the hints the whole window */
   conversationTranscriptHidden: boolean
   /** 对话模式: 把每段对话自动保存为 Markdown 文件 */
@@ -454,6 +477,8 @@ const defaultSettings: Settings = {
   resizable: true,
   showOverlayToolbar: true,
   hideShortcutHints: false,
+  hideHeaderHelp: false,
+  hideHeaderQuit: false,
   toolbarHoverDelay: 1000,
   toolbarButtons: createToolbarButtons(),
   screenshotDisplay: 'gallery',
@@ -469,8 +494,11 @@ const defaultSettings: Settings = {
   codeFileBaseName: 'Test',
   codeNamingMode: 'sequence',
   codeCopyToClipboard: false,
+  clipboardContent: 'code',
 
   dashscopeApiKey: '',
+  transcriptionProvider: 'dashscope',
+  openaiTranscriptionApiKey: '',
 
   mobileLanEnabled: false,
   mobileLanKey: '',
@@ -494,6 +522,7 @@ const defaultSettings: Settings = {
   conversationMicrophoneDeviceId: '',
   conversationSilenceMs: 800,
   conversationMinChars: 4,
+  conversationIgnoreWords: DEFAULT_CONVERSATION_IGNORE_WORDS,
   conversationTranscriptHidden: false,
   conversationAutoSave: false,
   conversationSaveDir: ''
@@ -866,6 +895,7 @@ export const useSettingsStore = create<SettingsStore>()(
       },
       merge: (persisted, current) => {
         const state = { ...current, ...(persisted as Partial<Settings>) }
+        state.transcriptionProvider = normalizeTranscriptionProvider(state.transcriptionProvider)
         try {
           state.networkProxy = normalizeProxySettings(state.networkProxy)
         } catch {

@@ -3,13 +3,15 @@ import { useNavigate } from 'react-router'
 import { Brain, Eraser, LoaderCircle, PanelLeftOpen, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { ScrollPanel } from '@/components/ScrollPanel'
 import MarkdownRenderer from '@/components/MarkdownRenderer'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
 import { useSettingsStore } from '@/lib/store/settings'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useConversationStore } from '@/lib/store/conversation'
-import { NO_REPLY, type HintCard } from '../../../shared/conversation'
+import { isNoReply, type HintCard } from '../../../shared/conversation'
+import { voiceApiKey, voiceKeyLabel } from '../../../shared/transcription'
 import { startListening } from './listening'
 
 /** What one page of scrolling keeps of the previous page, so the eye finds its place */
@@ -109,9 +111,10 @@ export function HintPanel() {
         </div>
       )}
 
-      <div
-        ref={panelRef}
-        className="panel-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-4"
+      <ScrollPanel
+        viewportRef={panelRef}
+        className="min-h-0 flex-1"
+        contentClassName="space-y-3 px-3 pb-4"
       >
         {hints.length === 0 ? (
           <EmptyState />
@@ -119,8 +122,9 @@ export function HintPanel() {
           hints.map((card) => (
             // The newest card keeps a full panel of room under it, else a short
             // one could not scroll to the top: it would stop at the bottom edge
-            // with only its first line showing, and grow out of sight from there
-            <div key={card.id} className="last:min-h-full">
+            // with only its first line showing, and grow out of sight from there.
+            // 100cqh: the panel's visible height (ScrollPanel's viewport is a size container)
+            <div key={card.id} className="last:min-h-[100cqh]">
               <HintCardView
                 card={card}
                 ref={(el) => {
@@ -131,7 +135,7 @@ export function HintPanel() {
             </div>
           ))
         )}
-      </div>
+      </ScrollPanel>
     </section>
   )
 }
@@ -169,7 +173,7 @@ function HintCardView({ card, ref }: { card: HintCard; ref: (el: HTMLElement | n
       .map((u) => u.text)
       .join(' ')
   )
-  const noReply = card.status === 'done' && card.text.trim() === NO_REPLY
+  const noReply = card.status === 'done' && isNoReply(card.text)
 
   return (
     <article
@@ -227,7 +231,8 @@ function HintCardView({ card, ref }: { card: HintCard; ref: (el: HTMLElement | n
 function EmptyState() {
   const navigate = useNavigate()
   const { shortcuts } = useShortcutsStore()
-  const dashscopeApiKey = useSettingsStore((state) => state.dashscopeApiKey)
+  const keyValue = useSettingsStore(voiceApiKey)
+  const keyLabel = useSettingsStore(voiceKeyLabel)
   const hintMode = useSettingsStore((state) => state.conversationHintMode)
   const isTranscribing = useTranscriptionStore((state) => state.isTranscribing)
   const hasUtterances = useConversationStore((state) => state.utterances.length > 0)
@@ -239,10 +244,10 @@ function EmptyState() {
   )
 
   let content: ReactNode
-  if (!dashscopeApiKey) {
+  if (!keyValue) {
     content = (
       <>
-        <p>对话模式靠语音识别听对方说话，需要先填写百炼平台 API Key</p>
+        <p>对话模式靠语音识别听对方说话，需要先填写{keyLabel}</p>
         <Button size="sm" variant="secondary" onClick={() => navigate('/settings?tab=voice')}>
           去设置
         </Button>
@@ -264,7 +269,8 @@ function EmptyState() {
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-app-muted-fg select-none">
+    // Centred in the panel: its visible height (cqh) less the content's pb-4
+    <div className="flex h-[calc(100cqh-1rem)] flex-col items-center justify-center gap-3 px-6 text-center text-sm text-app-muted-fg select-none">
       {content}
     </div>
   )
