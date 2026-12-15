@@ -71,7 +71,7 @@
 
 ## 快速开始
 
-1. **下载安装**：到 [Releases](https://github.com/ooboqoo/shiping/releases) 下载，Windows 用 `setup.exe`，macOS 用 `.dmg`（需要 macOS 13 及以上；目前只有 Apple 芯片版本，Intel 芯片请[从源码运行](#从源码运行)）。首次打开的注意事项见 [Wiki 教程](https://github.com/ooboqoo/shiping/wiki/%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85%E4%BD%BF%E7%94%A8)
+1. **下载安装**：到 [Releases](https://github.com/ooboqoo/shiping/releases) 下载，Windows 用 `setup.exe`，macOS 用 `.dmg`（需要 macOS 13 及以上；目前只有 Apple 芯片版本，Intel 芯片请[从源码运行](#从源码运行)），Linux 用 `.AppImage`（免安装）或 `.deb`。首次打开的注意事项见 [Wiki 教程](https://github.com/ooboqoo/shiping/wiki/%E7%9B%B4%E6%8E%A5%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85%E4%BD%BF%E7%94%A8)
 2. **配置 AI**：首次打开会提示填写 `API Base URL` 和 `API Key`。推荐 [DeepSeek](https://platform.deepseek.com/)，地址已经默认选好，填上 API Key 即可，两种模式都能用；其他兼容 OpenAI API 的平台也可以，如 [OpenRouter](https://openrouter.ai/)、OpenAI 官方（只填 `API Key`）、[硅基流动](https://cloud.siliconflow.cn/i/SG8C0772)。常用平台的填法见 Wiki 的[对照表](https://github.com/ooboqoo/shiping/wiki/AI%E6%A8%A1%E5%9E%8B%E9%85%8D%E7%BD%AE%E4%B8%8E%E8%B0%83%E7%94%A8%E5%A4%B1%E8%B4%A5#%E5%B8%B8%E7%94%A8%E5%B9%B3%E5%8F%B0%E7%9A%84%E5%A1%AB%E6%B3%95)
 3. **为两种模式选模型**：「设置 → AI 模型」可以保存多套配置，再到「截图模式」「对话模式」分别选用。截图模式需要**能识图的模型**，对话模式建议选打开「关闭思考」的**快模型**；难题想让模型多想一会儿，可以把「思考强度」调高
 
@@ -102,7 +102,19 @@ AI 请求默认跟随系统代理（含 PAC），可以在「设置 → 网络�
 | 鼠标穿透                   | `⌥ M`       | `Ctrl+M`            |
 | 上翻 / 下翻（手机同步翻）  | `⌘J` / `⌘K` | `Ctrl+J` / `Ctrl+K` |
 
-所有快捷键都可以在「设置 → 快捷键」里修改或清除，完整列表见应用内的「帮助中心」。
+所有快捷键都可以在「设置 → 快捷键」里修改或清除，完整列表见应用内的「帮助中心」。Linux 使用与 Windows 相同的 `Ctrl` 组合键（见下方 [Linux 版说明](#linux-版说明)）。
+
+## Linux 版说明
+
+装好之后的完整操作步骤（包括系统弹出的「添加键盘快捷键」授权窗口怎么点）、快捷键表和常见问题，见 [Linux 版使用说明](docs/linux.md)。下面是几个要点：
+
+- **安装包**：AppImage 免安装，`chmod +x` 后直接运行；deb 用 `sudo apt install ./shiping-*.deb` 安装，Fedora / RHEL / openSUSE 用 `sudo dnf install ./shiping-*.rpm`。AppImage 依赖 FUSE 2：Fedora 提示 `AppImage requires FUSE` 时执行 `sudo dnf install fuse-libs`，或改用 `./shiping-*.AppImage --appimage-extract-and-run` 启动。AppImage 支持应用内更新，deb / rpm 需要到发布页下载新包覆盖安装。
+- **隐身模式**：KDE Plasma 下会通过 KWin 脚本把窗口从录屏和截图中排除（需要 Plasma 6.6 及以上；应用会在运行期间通过 D-Bus 加载该脚本）；GNOME 等其他桌面没有相应接口，只能隐藏窗口标题和任务栏图标，**不能阻止录屏或屏幕共享拍到窗口**，可以隐藏窗口后用「手机同步」在手机上看。
+- **全局快捷键**：Wayland 下通过 XDG GlobalShortcuts 门户注册（GNOME 48+、KDE Plasma 支持；首次使用或改动快捷键后系统会弹窗请求授权），XWayland 下同样有效，不再依赖 X11 按键抓取。程序默认通过 XWayland 运行，因为原生 Wayland 不允许应用自行定位窗口、置顶或把窗口提到前台；启动时会自动带上 `--ozone-platform=x11` 重启一次（约一两秒，双击 AppImage、从应用菜单或终端启动都一样），这是正常的。想用原生 Wayland，启动时加 `--ozone-platform=wayland`，KDE 下会由 KWin 补上置顶和防录屏，GNOME 下则无法置顶。
+- **快捷键授权**：Wayland 下第一次使用（或改动快捷键后）系统会弹出授权窗口，请在窗口里允许。GNOME 50+ / xdg-desktop-portal 1.21+ 还要求应用有已安装的 `io.github.ooboqoo.shiping.desktop`；deb 会自动安装，AppImage / 解压版首次运行会把同样的条目写到 `~/.local/share/applications`，以便系统识别应用身份。从源码 `npm run dev` 运行时不写这个条目，Wayland 全局快捷键可能无法注册，验证该功能请用 AppImage 或 deb。
+- **截图**：X11 直接截屏；原生 Wayland 经 xdg-desktop-portal 授权，可能每次截图都弹出授权框，且多屏框选受限。建议在 X11 会话下使用。
+- **系统音频**：Linux 的 `getDisplayMedia` 不提供系统音频，程序自动使用 PulseAudio / PipeWire 输出设备的 Monitor 音源；找不到时在「设置 → 语音 → 对方音源」手动选择以 `Monitor` 开头的设备。
+- **手机同步**：启用了 ufw / firewalld 时需放行 8790 端口：`sudo ufw allow 8790/tcp` 或 `sudo firewall-cmd --add-port=8790/tcp`。
 
 ## 遇到问题
 
@@ -125,6 +137,7 @@ npm install
 npm run dev         # 开发模式运行
 npm run build:mac   # 打包 macOS 安装包
 npm run build:win   # 打包 Windows 安装包
+npm run build:linux # 打包 Linux 安装包（AppImage + deb）
 ```
 
 可以在项目根目录创建 `.env` 预配置 AI 平台，启动时作为默认值：

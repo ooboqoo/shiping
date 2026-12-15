@@ -46,6 +46,8 @@ function setup(t) {
     show() {
       this.visible = true
     },
+    // Windows and Linux hand the keyboard back with blur(), macOS with app.hide()
+    blur: noop,
     webContents: { send: noop }
   }
   const previousWindow = global.mainWindow

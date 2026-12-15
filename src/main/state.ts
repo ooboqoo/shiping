@@ -7,10 +7,17 @@ import type { TranscriptionPurpose } from './transcription'
  * shows the buttons of the mode on screen, and the phones follow that mode, so
  * all need to be told.
  */
-let onPageChange: (() => void) | null = null
+let pageChangeHandler: (() => void) | null = null
+/** Other listeners that only need to know a page changed (the Linux tray menu) */
+const pageChangeListeners = new Set<() => void>()
 
 export function setPageChangeHandler(handler: () => void): void {
-  onPageChange = handler
+  pageChangeHandler = handler
+}
+
+/** Register a listener that runs alongside `setPageChangeHandler`'s own */
+export function onPageChange(listener: () => void): void {
+  pageChangeListeners.add(listener)
 }
 
 ipcMain.handle('updateAppState', (_event, next: Partial<AppState>) => {
@@ -22,7 +29,8 @@ ipcMain.handle('updateAppState', (_event, next: Partial<AppState>) => {
     // Leaving 对话模式 reports before 截图模式's page does
     state.inCoderPage !== before.inCoderPage
   ) {
-    onPageChange?.()
+    pageChangeHandler?.()
+    for (const listener of pageChangeListeners) listener()
   }
 })
 

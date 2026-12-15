@@ -31,6 +31,8 @@ import type { MiniBarState } from '../main/mini-bar-window'
 
 // Custom APIs for renderer
 const api = {
+  // The real platform, instead of sniffing navigator.userAgent in the renderer
+  platform: process.platform,
   // Get the installed app version (package.json version at build time)
   getAppVersion: () => ipcRenderer.invoke('getAppVersion') as Promise<string>,
   // A newer release main found (null: none); Windows downloads and installs it on request

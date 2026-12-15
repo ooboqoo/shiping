@@ -36,6 +36,21 @@ mac:
 dmg:
   # macOS 只构建 CI runner 所在架构（arm64），文件名带上架构避免误下载
   artifactName: ${name}-${version}-${arch}.${ext}
+linux:
+  executableName: io.github.ooboqoo.shiping # reverse-DNS id, matching app.setDesktopName and the portal
+  artifactName: ${name}-${version}-${arch}.${ext}
+  icon: build/icon.png
+  category: Utility
+  maintainer: Gavin Wang <ooboqoo@gmail.com>
+  desktop:
+    # Electron sets WM_CLASS / app id to the --class value, not the productName
+    StartupWMClass: io.github.ooboqoo.shiping
+  target:
+    - AppImage # 免安装，electron-updater 可直接更新
+    - deb # Debian / Ubuntu 安装包
+    - rpm # Fedora / RHEL / openSUSE 安装包（不依赖 FUSE）
+  synopsis: 识屏：截屏 + AI 理解
+  description: 截屏或框选屏幕内容，用 AI 解答；支持对话实时提示、手机同步和屏幕共享时隐身。
 npmRebuild: false
 publish:
   provider: github

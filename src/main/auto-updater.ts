@@ -10,8 +10,10 @@ import type { AvailableUpdate } from '../shared/update'
  * Windows downloads and installs it through electron-updater once the user
  * asks. The macOS build has no Apple signature, only a self-signed one, and
  * updating it through Squirrel.Mac has never been tried, so there the check
- * only reads the Latest release and points to its page. Both follow Latest
- * alone: a pre-release is never offered.
+ * only reads the Latest release and points to its page. Linux installs in
+ * place only when running as an AppImage, the one format electron-updater can
+ * replace; a deb install gets the same link to the release page. All follow
+ * Latest alone: a pre-release is never offered.
  */
 
 const REPO = 'ooboqoo/shiping'
@@ -146,18 +148,26 @@ function initInstaller(): void {
   })
 }
 
+/** Whether this build can download and install an update itself */
+function canInstallInPlace(): boolean {
+  if (process.platform === 'win32') return true
+  // AppImage sets APPIMAGE to the file it is running from; electron-updater
+  // replaces that file. A deb / tar.gz install is updated by hand instead
+  return process.platform === 'linux' && !!process.env.APPIMAGE
+}
+
 function checkForUpdate(): void {
   // A download under way or done is not started over
   if (update?.phase === 'downloading' || update?.phase === 'downloaded') return
-  if (process.platform === 'darwin') {
-    void checkLatestRelease()
-  } else {
+  if (canInstallInPlace()) {
     autoUpdater.checkForUpdates().catch((err) => console.error('Update check failed:', err))
+  } else {
+    void checkLatestRelease()
   }
 }
 
 export function initAutoUpdater(): void {
-  if (process.platform !== 'darwin') {
+  if (canInstallInPlace()) {
     try {
       initInstaller()
     } catch (e) {

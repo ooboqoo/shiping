@@ -1,9 +1,10 @@
 import { Download, ExternalLink, LoaderCircle, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAppStore } from '@/lib/store/app'
+import { isLinux } from '@/lib/utils/env'
 import type { AvailableUpdate } from '../../../shared/update'
 
-/** A newer release: installed in place on Windows, downloaded from its page on macOS */
+/** A newer release: installed in place on Windows / AppImage, downloaded from its page elsewhere */
 export function UpdateNotice() {
   const update = useAppStore((state) => state.update)
   if (!update) return null
@@ -34,7 +35,9 @@ export function UpdateNotice() {
 
 function describe(update: AvailableUpdate): string {
   if (!update.installable) {
-    return '到发布页下载 dmg，把应用拖入「应用程序」替换旧版即可，设置和资料都会保留。替换后如果截图或语音不能用，到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里删掉本应用，再重新添加。'
+    return isLinux
+      ? '到发布页下载 AppImage 或 deb 安装包，替换旧版即可，设置和资料都会保留。'
+      : '到发布页下载 dmg，把应用拖入「应用程序」替换旧版即可，设置和资料都会保留。替换后如果截图或语音不能用，到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里删掉本应用，再重新添加。'
   }
   switch (update.phase) {
     case 'available':

@@ -1,6 +1,6 @@
 import { BookOpen } from 'lucide-react'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
-import { isMac, platformAlt } from '@/lib/utils/env'
+import { isLinux, isMac, platformAlt } from '@/lib/utils/env'
 import { HelpSection } from './components'
 
 const faqs = [
@@ -79,7 +79,8 @@ const faqs = [
           shortcut={isMac ? 'Alt+Shift+S' : 'CommandOrControl+Alt+S'}
           className="text-xs mx-1"
         />
-        ，或单击{isMac ? '屏幕顶部状态栏' : '任务栏右下角托盘'}
+        ，或单击
+        {isMac ? '屏幕顶部状态栏' : isLinux ? '系统托盘' : '任务栏右下角托盘'}
         里的识屏图标，在定格的屏幕画面上拖出要识别的范围，松开鼠标就发给
         AI，窗口随即显示出解答。看完按 Esc 即可隐藏窗口，键盘回到原来的应用（底部出现「Esc
         隐藏窗口」提示时 Esc 才有效，切到别的应用后 Esc 不再作用于本工具）。题目还有下一部分时按
@@ -104,6 +105,8 @@ const faqs = [
         <span className="block">
           默认开启「隐身模式」，尽量让工具窗口不出现在截图、录屏和共享屏幕里，可在「设置 →
           界面与隐私 → 隐身模式」中关闭。菜单栏 / 托盘图标不在隐身范围内。
+          {isLinux &&
+            'Linux 版在 KDE Plasma 下会通过 KWin 把窗口从录屏和截图中排除；GNOME 等桌面没有相应接口，只能隐藏窗口标题和任务栏图标，可以隐藏窗口后用「手机同步」在手机上看。'}
         </span>
         <span className="block font-semibold text-amber-900">
           识屏只提供隐身的能力，不保证它在你的环境里一定有效，需要依赖它时请务必每次都自己实际测试。
@@ -209,7 +212,8 @@ const faqs = [
         <ShortcutRenderer shortcut="CommandOrControl+J" className="text-xs mx-1" />/
         <ShortcutRenderer shortcut="CommandOrControl+K" className="text-xs mx-1" />
         翻页时手机也跟着翻。电脑能打开、手机打不开，多半是防火墙没放行当前网络（Windows 换了 Wi-Fi
-        后常见），也可能是手机连了访客网络或开着 VPN，处理办法见设置页的「使用须知」。
+        后常见，Linux 需放行 8790 端口），也可能是手机连了访客网络或开着
+        VPN，处理办法见设置页的「使用须知」。
       </span>
     )
   },

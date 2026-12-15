@@ -8,6 +8,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useSettingsStore } from '@/lib/store/settings'
+import { isLinux } from '@/lib/utils/env'
 import {
   DEFAULT_TRANSCRIPTION_PROVIDER,
   TRANSCRIPTION_PROVIDERS,
@@ -94,7 +95,11 @@ export function VoiceSection() {
 
         <Field
           label="对方音源"
-          note="默认捕获系统音频，即会议里对方的声音；也可以选虚拟声卡等输入设备。截图模式的语音转录也用它。自己的麦克风在「设置 → 对话模式」单独选"
+          note={
+            isLinux
+              ? 'Linux 下默认使用 PulseAudio / PipeWire 输出设备的 Monitor 音源（列表里以 Monitor 开头的输入设备）；找不到时请手动选择一个。截图模式的语音转录也用它。自己的麦克风在「设置 → 对话模式」单独选'
+              : '默认捕获系统音频，即会议里对方的声音；也可以选虚拟声卡等输入设备。截图模式的语音转录也用它。自己的麦克风在「设置 → 对话模式」单独选'
+          }
         >
           <Select
             value={audioInputDeviceId || 'system'}

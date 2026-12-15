@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { shell, BrowserWindow } from 'electron'
 import { is } from '@electron-toolkit/utils'
+import appIconPath from '../../resources/icon.png?asset&asarUnpack'
 import { attachToolbar } from './toolbar-window'
 import { applyContentProtection, registerStealthWindow } from './window-privacy'
 import { isMainWindowShown, syncShortcuts, watchMainWindowFocus } from './shortcuts'
@@ -28,6 +29,9 @@ export function createWindow(): void {
     // only if its Spaces flags were set while the app had no Dock icon, and the
     // Dock icon is on by default. A non-activating panel is let in either way
     ...(process.platform === 'darwin' && { type: 'panel' }),
+    // Linux window managers and docks take the icon from the window, not the
+    // .desktop file
+    ...(process.platform === 'linux' && { icon: appIconPath }),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

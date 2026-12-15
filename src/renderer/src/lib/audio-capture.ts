@@ -1,5 +1,5 @@
 import { useSettingsStore } from '@/lib/store/settings'
-import { isMac } from '@/lib/utils/env'
+import { isLinux, isMac } from '@/lib/utils/env'
 import type { AudioSource, ConversationAudioMode } from '../../../shared/conversation'
 
 const streams: MediaStream[] = []
@@ -25,12 +25,44 @@ async function openMicrophone(deviceId: string, ownSpeech = false): Promise<Medi
     video: false
   })
 }
+/**
+ * PulseAudio and PipeWire expose each output as an input named "Monitor of …".
+ * Linux has no loopback track in getDisplayMedia, so the default system audio is
+ * taken from that monitor input instead. Device labels (and with them the
+ * monitor sources) only appear once the page has been granted microphone
+ * access, so the default input is opened and closed once when they are all
+ * still blank.
+ */
+async function monitorInputId(): Promise<string> {
+  try {
+    const inputs = async (): Promise<MediaDeviceInfo[]> =>
+      (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput')
+    let devices = await inputs()
+    if (devices.length === 0 || devices.every((d) => !d.label)) {
+      const unlock = await navigator.mediaDevices.getUserMedia({ audio: true })
+      unlock.getTracks().forEach((track) => track.stop())
+      devices = await inputs()
+    }
+    return devices.find((d) => d.deviceId && /monitor/i.test(d.label))?.deviceId ?? ''
+  } catch (error) {
+    console.warn('Failed to list audio inputs for system audio:', error)
+    return ''
+  }
+}
 async function openSystem(): Promise<MediaStream> {
+  if (isLinux) {
+    const monitor = await monitorInputId()
+    if (monitor) return openMicrophone(monitor)
+  }
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
   stream.getVideoTracks().forEach((track) => track.stop())
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((track) => track.stop())
-    throw new Error('未获得电脑声音，请确认共享了系统音频')
+    throw new Error(
+      isLinux
+        ? '未找到电脑声音，请在「设置 → 语音 → 对方音源」选择以 Monitor 开头的设备'
+        : '未获得电脑声音，请确认共享了系统音频'
+    )
   }
   return stream
 }
@@ -137,8 +169,9 @@ export async function startAudioCapture(options?: {
 /**
  * The message for a capture that failed to start. System audio is taken from a
  * screen capture, so on macOS it needs 屏幕与系统音频录制, granted to this app
- * and in effect only after a restart. The error itself is appended: in a
- * packaged app it is the only clue a user's report can carry.
+ * and in effect only after a restart; Linux takes it from the PulseAudio /
+ * PipeWire monitor input instead. The error itself is appended: in a packaged
+ * app it is the only clue a user's report can carry.
  */
 export function describeCaptureError(failure: string, err: unknown): string {
   const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
@@ -146,9 +179,11 @@ export function describeCaptureError(failure: string, err: unknown): string {
   const hint =
     source === 'microphone'
       ? '，请检查麦克风权限和所选的麦克风设备'
-      : isMac
-        ? '：请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许本应用，然后完全退出（⌘Q）再重新打开'
-        : '，请检查系统音频权限'
+      : isLinux
+        ? '：请确认系统使用 PulseAudio / PipeWire，并在「设置 → 语音 → 对方音源」选择以 Monitor 开头的设备'
+        : isMac
+          ? '：请在「系统设置 → 隐私与安全性」的「屏幕与系统音频录制」中允许本应用，然后完全退出（⌘Q）再重新打开'
+          : '，请检查系统音频权限'
   return `${failure}${hint}（${detail}）`
 }
 

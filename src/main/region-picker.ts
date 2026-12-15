@@ -263,6 +263,9 @@ ipcMain.on('region-picker-ready', (event) => {
   const cursor = screen.getCursorScreenPoint()
   if (screen.getDisplayNearestPoint(cursor).id !== picker.display.id) return
   if (process.platform === 'darwin') app.focus({ steal: true })
+  // Some Linux window managers keep a new top-most window below the active one
+  // until it is raised explicitly
+  if (process.platform === 'linux') picker.window.moveTop()
   picker.window.focus()
 })
 

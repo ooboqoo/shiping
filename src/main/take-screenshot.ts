@@ -36,13 +36,36 @@ export function settingsResolution(display: Display): Electron.Size {
 /**
  * The capture source of a screen. Sources come in no particular order, so
  * `sources[0]` is not the primary screen; `display_id` matches `Display.id`
- * on macOS and Windows.
+ * on macOS and Windows. Linux screen sources usually come with an empty
+ * `display_id`, so they are matched by size, then by their "Screen N" name.
  */
 export function findScreenSource(
   sources: DesktopCapturerSource[],
   display: Display
 ): DesktopCapturerSource | undefined {
-  return sources.find((s) => s.display_id === String(display.id))
+  const byDisplayId = sources.find(
+    (s) => s.display_id !== '' && s.display_id === String(display.id)
+  )
+  if (byDisplayId) return byDisplayId
+  if (process.platform !== 'linux') return undefined
+
+  const physical = {
+    width: Math.round(display.size.width * display.scaleFactor),
+    height: Math.round(display.size.height * display.scaleFactor)
+  }
+  const bySize = sources.find((source) => {
+    const size = source.thumbnail.getSize()
+    if (size.width === 0 || size.height === 0) return false
+    return [display.size, physical].some(
+      (want) => Math.abs(size.width - want.width) <= 1 && Math.abs(size.height - want.height) <= 1
+    )
+  })
+  if (bySize) return bySize
+
+  const displays = screen.getAllDisplays()
+  if (displays.length === 1) return sources[0]
+  const index = displays.findIndex((d) => d.id === display.id)
+  return sources.find((s) => s.name === `Screen ${index + 1}`) ?? sources[index]
 }
 
 /**

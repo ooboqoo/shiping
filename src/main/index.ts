@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import './legacy-name'
 import { app, desktopCapturer, globalShortcut, session } from 'electron'
+import { APP_ID } from '../shared/app-id'
 
 type AbortLikeError = {
   name?: string
@@ -27,8 +28,20 @@ process.on('uncaughtException', (error) => {
   if (isAbortError(error)) return
   console.error(error)
 })
+
+// On native Wayland, Chromium captures the screen through xdg-desktop-portal
+// and PipeWire. Under XWayland this changes nothing.
+if (process.platform === 'linux') {
+  // Reverse-DNS identity for the installed .desktop file (electron-builder's
+  // executableName) and the GlobalShortcuts portal; portals reject other ids.
+  app.setDesktopName(APP_ID)
+  // A stable WM_CLASS / app id for the KWin window script to recognize
+  app.commandLine.appendSwitch('class', APP_ID)
+  app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer')
+}
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { revealMainWindow } from './shortcuts'
+import { restartOnXWaylandIfNeeded } from './linux-restart'
+import { revealMainWindow, stopWaylandShortcuts } from './shortcuts'
 import './transcription'
 import './conversation'
 import './knowledge'
@@ -40,8 +53,15 @@ import './mobile-sync'
 import './tray'
 import { createWindow } from './main-window'
 import { initAutoUpdater } from './auto-updater'
+import { initLinuxCaptureExclusion, stopLinuxCaptureExclusion } from './window-privacy'
 import { applyDockVisibility } from './settings'
 import { ensureSingleInstance, restoreExistingWindow } from './single-instance'
+
+// Native Wayland gives an app no way to keep a window on top, place it or read
+// the cursor position, all of which this app is built on, so it runs on
+// XWayland by default; `--ozone-platform=wayland` opts into native Wayland.
+// Before the lock: the process that takes it must be the one left running
+restartOnXWaylandIfNeeded()
 
 // The lock is keyed on the userData folder, which legacy-name may have moved
 // or redirected: it must be taken after that import, and before anything opens it
@@ -64,9 +84,14 @@ if (hasSingleInstanceLock) {
     // show it again once the window mounts.
     applyDockVisibility(true)
 
+    // KDE knows how to keep a window out of screen capture; ask KWin to do it
+    initLinuxCaptureExclusion()
+
     // Auto-approve getDisplayMedia for system audio loopback capture. A request
     // left unanswered never settles, and listening would silently do nothing:
-    // getSources rejects on macOS without the screen recording permission
+    // getSources rejects on macOS without the screen recording permission.
+    // Linux has no loopback track; audio-capture.ts takes the PulseAudio /
+    // PipeWire monitor input there instead, so this is only a screenshot fallback.
     session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
       desktopCapturer
         .getSources({ types: ['screen'] })
@@ -76,7 +101,11 @@ if (hasSingleInstanceLock) {
         })
         .then((sources) => {
           // null refuses the request: getDisplayMedia rejects with an AbortError
-          callback(sources.length > 0 ? { video: sources[0], audio: 'loopback' } : null)
+          if (sources.length === 0) return callback(null)
+          callback({
+            video: sources[0],
+            ...(process.platform !== 'linux' && { audio: 'loopback' as const })
+          })
         })
     })
 
@@ -120,5 +149,10 @@ if (hasSingleInstanceLock) {
   app.on('window-all-closed', () => {
     globalShortcut.unregisterAll()
     app.quit()
+  })
+
+  app.on('will-quit', () => {
+    stopLinuxCaptureExclusion()
+    stopWaylandShortcuts()
   })
 }

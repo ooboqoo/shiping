@@ -11,12 +11,16 @@ import {
 import { useSettingsStore, OPACITY_MIN, OPACITY_MAX, OPACITY_STEP } from '@/lib/store/settings'
 import { useAppStore } from '@/lib/store/app'
 import type { Theme } from '@/lib/theme'
-import { isMac } from '@/lib/utils/env'
+import { isLinux, isMac } from '@/lib/utils/env'
 import { Field, SettingsCard } from '../components'
 import { ToolbarButtonsField } from '../ToolbarButtonsField'
 
 const trayIconLabel = isMac ? '隐藏状态栏图标' : '隐藏托盘图标'
-const trayIconPlace = isMac ? '屏幕顶部状态栏' : '任务栏右下角'
+const trayIconPlace = isMac ? '屏幕顶部状态栏' : isLinux ? '系统托盘' : '任务栏右下角'
+
+const stealthNote = isLinux
+  ? 'KDE Plasma 下通过 KWin 把窗口从录屏和截图中排除（需要 Plasma 6.6 及以上）；GNOME 等其他桌面没有相应接口，只能隐藏窗口标题和任务栏图标'
+  : '默认开启，尽量让窗口不出现在截图、录屏和屏幕共享里；关闭后可正常截图和共享，立即生效'
 
 /** What still quits the app once the title bar's ✕ is hidden, on this platform with these settings */
 function quitWaysNote(hideTrayIcon: boolean, hideDockIcon: boolean): string {
@@ -175,11 +179,7 @@ export function AppearanceSection() {
 
       <SettingsCard Icon={Shield} title="隐私">
         <div className="flex flex-col gap-5">
-          <Field
-            label="隐身模式"
-            note="默认开启，尽量让窗口不出现在截图、录屏和屏幕共享里；关闭后可正常截图和共享，立即生效"
-            noteLayout="stacked"
-          >
+          <Field label="隐身模式" note={stealthNote} noteLayout="stacked">
             <Switch
               aria-label="隐身模式"
               checked={stealthEnabled}
@@ -190,9 +190,13 @@ export function AppearanceSection() {
             <p className="-mt-2 flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-100/80 px-3 py-2 text-xs leading-relaxed text-amber-900">
               <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
               <span>
-                识屏只提供隐身的能力，不保证在你的环境里一定有效。换电脑、升级识屏或系统、换会议软件都可能让它失效，
-                <strong className="font-semibold">需要依赖它时，请每次都先实际测试一遍</strong>
-                ，方法见「帮助 → 常见问题」
+                {isLinux
+                  ? 'Linux 的防录屏只在 KDE Plasma 下生效（由 KWin 排除窗口）；GNOME 等桌面仍可能拍到窗口，可以隐藏窗口后用「手机同步」在手机上看，或关闭屏幕共享。'
+                  : '识屏只提供隐身的能力，不保证在你的环境里一定有效。换电脑、升级识屏或系统、换会议软件都可能让它失效，'}
+                {!isLinux && (
+                  <strong className="font-semibold">需要依赖它时，请每次都先实际测试一遍</strong>
+                )}
+                {!isLinux && '，方法见「帮助 → 常见问题」'}
               </span>
             </p>
           )}

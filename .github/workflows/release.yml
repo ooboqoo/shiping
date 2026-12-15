@@ -14,7 +14,13 @@ jobs:
 
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            script: build:win
+          - os: macos-latest
+            script: build:mac
+          - os: ubuntu-latest
+            script: build:linux
 
     steps:
       - name: Checkout repository
@@ -48,8 +54,12 @@ jobs:
           rm "$RUNNER_TEMP/codesign.p12"
           echo "MAC_SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
+      - name: Install Linux packaging tools
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Package Electron app
-        run: npm run build:${{ matrix.os == 'windows-latest' && 'win' || 'mac' }}
+        run: npm run ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -76,6 +86,11 @@ jobs:
             dist/**/shiping-*.dmg
             dist/**/shiping-*.exe
             dist/**/shiping-*.exe.blockmap
+            dist/**/shiping-*.AppImage
+            dist/**/shiping-*.AppImage.blockmap
+            dist/**/shiping-*.deb
+            dist/**/shiping-*.rpm
             dist/**/latest.yml
+            dist/**/latest-linux.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

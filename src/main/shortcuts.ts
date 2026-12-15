@@ -2,6 +2,8 @@ import { app, globalShortcut, ipcMain, screen } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ModelMessage } from 'ai'
 import { applyContentProtection } from './window-privacy'
+import { isWaylandSession, PortalShortcuts } from './wayland-shortcuts'
+import { ensureDesktopEntry } from './linux-desktop'
 import { clampMovedPosition } from './window-bounds'
 import {
   showToolbar,
@@ -76,6 +78,27 @@ const MOVE_STEP = 200
 /** Opacity delta per shortcut press, matching the settings slider step */
 const OPACITY_STEP = 0.05
 const shortcuts: Record<string, Shortcut> = {}
+
+/**
+ * Wayland delivers global keys through the XDG GlobalShortcuts portal; X11
+ * grabs do not cross over, XWayland included. `app.isPackaged` is a boolean in
+ * Electron and absent from the test harness's app stub, which keeps the portal
+ * (and its D-Bus connection) out of the tests.
+ */
+const portalMode =
+  process.platform === 'linux' && isWaylandSession() && typeof app.isPackaged === 'boolean'
+let portal: PortalShortcuts | null = null
+let portalBound = new Set<string>()
+let portalReady = false
+let portalSignature = ''
+let portalTimer: NodeJS.Timeout | null = null
+/** The portal refused (old portal, consent dismissed): let Electron try instead */
+let portalFallback = false
+let desktopEntryReady = false
+
+function usingPortal(): boolean {
+  return portalMode && !portalFallback
+}
 
 /**
  * Windows repeats a held global shortcut at the keyboard's auto-repeat rate:
@@ -1381,11 +1404,14 @@ function isShortcutLive(action: string): boolean {
 }
 
 function releaseShortcut(shortcut: Shortcut) {
-  shortcut.registeredKeys.forEach((registeredKey) => {
-    globalShortcut.unregister(registeredKey)
-  })
+  if (!usingPortal()) {
+    shortcut.registeredKeys.forEach((registeredKey) => {
+      globalShortcut.unregister(registeredKey)
+    })
+  }
   shortcut.registeredKeys = []
-  shortcut.status = 'available'
+  // The portal holds every configured key; its bind result sets the status
+  if (!usingPortal()) shortcut.status = 'available'
 }
 
 function getShortcutRegistrationKeys(key: string) {
@@ -1413,6 +1439,17 @@ function getShortcutRegistrationKeys(key: string) {
 /** Hold an action's key, if it is not held already */
 function takeShortcut(shortcut: Shortcut) {
   if (shortcut.registeredKeys.length) return
+  if (usingPortal()) {
+    // The portal holds the key for as long as it is configured; the callback
+    // checks `isShortcutLive` so a press off the action's page does nothing
+    shortcut.registeredKeys = [shortcut.key]
+    shortcut.status = portalReady
+      ? portalBound.has(shortcut.action)
+        ? 'registered'
+        : 'failed'
+      : 'available'
+    return
+  }
   const onPress = () => {
     if (!isKeyRepeat(shortcut.action)) callbacks[shortcut.action]?.()
   }
@@ -1437,6 +1474,93 @@ export function syncShortcuts() {
   // Released first, so a key shared by two actions is free for the one now live
   all.filter((shortcut) => !live(shortcut)).forEach(releaseShortcut)
   all.filter(live).forEach(takeShortcut)
+  schedulePortalSync()
+}
+
+/**
+ * The portal binds the configured keys once, not the live subset: it has no
+ * cheap way to take a key back and forth, and a Wayland app cannot grab keys
+ * itself. The callback does the filtering instead.
+ */
+function schedulePortalSync(force = false): void {
+  if (!usingPortal()) return
+  const signature = Object.values(shortcuts)
+    .filter((shortcut) => shortcut.key)
+    .map((shortcut) => `${shortcut.action}\n${shortcut.key}`)
+    .join('\n')
+  if (!force && signature === portalSignature) return
+  portalSignature = signature
+  if (portalTimer) clearTimeout(portalTimer)
+  portalTimer = setTimeout(() => {
+    portalTimer = null
+    void syncPortalShortcuts()
+  }, 100)
+}
+
+function runPortalAction(action: string): void {
+  if (recordingShortcut && state.inSettingsPage) return
+  if (!isShortcutLive(action)) return
+  if (!isKeyRepeat(action)) callbacks[action]?.()
+}
+
+async function syncPortalShortcuts(): Promise<void> {
+  if (!usingPortal() || (recordingShortcut && state.inSettingsPage)) return
+  if (!desktopEntryReady) {
+    desktopEntryReady = true
+    if (app.isPackaged) {
+      // A deb already installed this; an AppImage or unpacked build has not
+      await ensureDesktopEntry(process.env.APPIMAGE || process.execPath).catch((error) =>
+        console.warn('Could not install the desktop entry for global shortcuts:', error)
+      )
+    }
+  }
+  const wanted = Object.values(shortcuts).filter((shortcut) => shortcut.key)
+  portal ??= new PortalShortcuts()
+  const result = await portal.replace(
+    wanted.map((shortcut) => ({
+      action: shortcut.action,
+      accelerator: shortcut.key,
+      description: shortcut.key,
+      callback: () => runPortalAction(shortcut.action)
+    }))
+  )
+  // A key started being recorded while the portal answered: let it go again
+  if (recordingShortcut && state.inSettingsPage) {
+    await portal.clear()
+    return
+  }
+  portalReady = true
+  portalBound = result.bound
+  for (const shortcut of Object.values(shortcuts)) {
+    if (!shortcut.key) {
+      shortcut.status = 'available'
+      continue
+    }
+    shortcut.status = portalBound.has(shortcut.action) ? 'registered' : 'failed'
+  }
+  if (result.error) {
+    console.warn('Wayland global shortcuts are unavailable:', result.error)
+    portalFallback = true
+    portalReady = false
+    portalBound = new Set()
+    portalSignature = ''
+    // Electron's own globalShortcut is the only remaining chance (native Wayland)
+    syncShortcuts()
+  }
+}
+
+/** Closes the portal session and its D-Bus connection on quit */
+export function stopWaylandShortcuts(): void {
+  if (portalTimer) {
+    clearTimeout(portalTimer)
+    portalTimer = null
+  }
+  const instance = portal
+  portal = null
+  portalReady = false
+  portalBound = new Set()
+  portalSignature = ''
+  void instance?.destroy()
 }
 
 function bindShortcut(action: string, key: string) {
@@ -1451,6 +1575,8 @@ function bindShortcut(action: string, key: string) {
  * keeps for itself. One held by another of this app's actions is not taken
  */
 function heldElsewhere(key: string): boolean {
+  // The portal answers this when the shortcuts are bound; there is no probe
+  if (usingPortal()) return false
   if (globalShortcut.isRegistered(key)) return false
   if (!globalShortcut.register(key, () => {})) return true
   globalShortcut.unregister(key)
@@ -1467,7 +1593,7 @@ export function registeredShortcut(action: string): string | undefined {
 ipcMain.handle('getShortcuts', (): Record<string, Shortcut> => {
   return Object.fromEntries(
     Object.entries(shortcuts).map(([action, shortcut]) => {
-      const untried = shortcut.status === 'available' && shortcut.key !== ''
+      const untried = !usingPortal() && shortcut.status === 'available' && shortcut.key !== ''
       const status = untried && heldElsewhere(shortcut.key) ? 'failed' : shortcut.status
       return [action, { ...shortcut, status }]
     })
@@ -1495,6 +1621,22 @@ ipcMain.handle('updateShortcuts', (_event, _shortcuts: { action: string; key: st
 
 ipcMain.handle('setShortcutRecording', (_event, recording: boolean) => {
   recordingShortcut = recording
+  if (usingPortal()) {
+    if (recording) {
+      // The portal holds keys system-wide, so they would never reach the recorder
+      portalSignature = ''
+      if (portalTimer) {
+        clearTimeout(portalTimer)
+        portalTimer = null
+      }
+      for (const shortcut of Object.values(shortcuts)) {
+        if (shortcut.key) shortcut.status = 'available'
+      }
+      void portal?.clear()
+    } else {
+      schedulePortalSync(true)
+    }
+  }
   syncShortcuts()
 })
 

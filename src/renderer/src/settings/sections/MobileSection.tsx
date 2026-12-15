@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
 import { useSettingsStore } from '@/lib/store/settings'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
-import { isMac } from '@/lib/utils/env'
+import { isLinux, isMac } from '@/lib/utils/env'
 import type { MobileLinkState, MobileSyncStatus } from '../../../../shared/mobile'
 import { Advanced, Field, SecretInput, SettingsCard } from '../components'
 
@@ -148,7 +148,9 @@ function Notes() {
           <b>电脑能打开、手机打不开</b>：多半是防火墙没放行。
           {isMac
             ? '开着 macOS 防火墙时，在「系统设置 → 网络 → 防火墙 → 选项」里允许本应用的传入连接。'
-            : 'Windows 按网络类型（专用 / 公用）分别放行，换了 Wi-Fi 可能就不作数了：到「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」，给本应用勾上当前网络那一列。'}
+            : isLinux
+              ? 'Linux 启用了 ufw / firewalld 时，需要放行 8790 端口：ufw 执行 sudo ufw allow 8790/tcp，firewalld 执行 sudo firewall-cmd --add-port=8790/tcp。'
+              : 'Windows 按网络类型（专用 / 公用）分别放行，换了 Wi-Fi 可能就不作数了：到「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」，给本应用勾上当前网络那一列。'}
           另外手机不能连访客网络，手机上的代理 / VPN 请先关掉
         </li>
         <li>换了 Wi-Fi，电脑的地址会变，需要重新扫码</li>
@@ -194,7 +196,13 @@ export function MobileSection() {
 
         <Field
           label="局域网"
-          note={`手机和电脑连同一个 Wi-Fi 即可${isMac ? '' : '；首次开启弹出防火墙提示时请允许'}`}
+          note={`手机和电脑连同一个 Wi-Fi 即可${
+            isMac
+              ? ''
+              : isLinux
+                ? '；如启用了防火墙，请放行 8790 端口'
+                : '；首次开启弹出防火墙提示时请允许'
+          }`}
         >
           <Switch
             className="scale-y-90"
