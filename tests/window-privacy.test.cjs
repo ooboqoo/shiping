@@ -77,6 +77,82 @@ test('settings toggle applies to all windows, survives restore, and reaches late
   assert.equal(picker.protection.length, pickerCalls)
 })
 
+test('toolbar resets protection on Windows when shown again, never while on screen', (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  Object.defineProperty(process, 'platform', { value: 'win32' })
+  t.after(() => Object.defineProperty(process, 'platform', platform))
+  const noop = () => {}
+  const created = []
+  class ToolbarWindow extends Window {
+    constructor() {
+      super()
+      created.push(this)
+    }
+    setMenuBarVisibility = noop
+    setOpacity = noop
+    setAlwaysOnTop = noop
+    setVisibleOnAllWorkspaces = noop
+    setBounds = noop
+    loadFile = noop
+    showInactive() {
+      this.visible = true
+    }
+    isVisible() {
+      return !!this.visible
+    }
+    hide() {
+      this.visible = false
+    }
+  }
+  const mocks = {
+    electron: {
+      BrowserWindow: ToolbarWindow,
+      screen: {
+        getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } })
+      }
+    },
+    '@electron-toolkit/utils': { is: { dev: false } }
+  }
+  const cache = new Map()
+  const privacy = load('src/main/window-privacy.ts', mocks, cache)
+  const toolbarModule = load('src/main/toolbar-window.ts', mocks, cache)
+  const owner = new Window()
+  owner.isVisible = () => true
+  owner.getBounds = () => ({ x: 200, y: 200, width: 900, height: 600 })
+  toolbarModule.attachToolbar(owner)
+  toolbarModule.setToolbarWanted(true)
+  toolbarModule.setToolbarEnabled(true)
+  const toolbar = created.at(-1)
+  toolbar.emit('ready-to-show')
+  assert.equal(toolbar.isVisible(), true)
+  assert.deepEqual(toolbar.protection.slice(-2), [false, true])
+
+  // Already on screen: protection is left alone, not switched off for a moment
+  let calls = toolbar.protection.length
+  toolbarModule.showToolbar()
+  owner.emit('show')
+  assert.equal(toolbar.protection.length, calls)
+
+  // Hidden with the main window's soft-hide or the 极简悬浮条, then back
+  toolbarModule.hideToolbar()
+  calls = toolbar.protection.length
+  toolbarModule.showToolbar()
+  assert.equal(toolbar.isVisible(), true)
+  assert.deepEqual(toolbar.protection.slice(calls), [false, true])
+  toolbarModule.setToolbarSuppressed(true)
+  assert.equal(toolbar.isVisible(), false)
+  calls = toolbar.protection.length
+  toolbarModule.setToolbarSuppressed(false)
+  assert.deepEqual(toolbar.protection.slice(calls), [false, true])
+
+  // Stealth off: the restore path must not turn protection back on
+  privacy.setStealthEnabled(false)
+  toolbarModule.hideToolbar()
+  calls = toolbar.protection.length
+  toolbarModule.showToolbar()
+  assert.deepEqual(toolbar.protection.slice(calls), [false])
+})
+
 test('mini bar follows stealth changes before creation and after hiding and showing', (t) => {
   const noop = () => {}
   t.mock.method(global, 'setInterval', () => 1)

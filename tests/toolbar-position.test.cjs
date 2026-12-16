@@ -6,7 +6,7 @@ function loadToolbar() {
   return load('src/main/toolbar-window.ts', {
     electron: { BrowserWindow: class {}, screen: {} },
     '@electron-toolkit/utils': { is: { dev: false } },
-    './window-privacy': { registerStealthWindow: () => {} }
+    './window-privacy': { applyContentProtection: () => {}, registerStealthWindow: () => {} }
   })
 }
 

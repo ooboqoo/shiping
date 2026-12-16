@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { is } from '@electron-toolkit/utils'
-import { registerStealthWindow } from './window-privacy'
+import { applyContentProtection, registerStealthWindow } from './window-privacy'
 import {
   TOOLBAR_HEIGHT,
   createToolbarButtons,
@@ -157,6 +157,10 @@ export function showToolbar(): void {
   if (!ownerWindow || ownerWindow.isDestroyed() || !ownerWindow.isVisible()) return
 
   syncToolbarBounds()
+  // Windows can lose capture protection across a hide, so reset it as the main
+  // window and the 极简悬浮条 do. Only while still hidden: switching it off for a
+  // moment on screen could let a frame of the toolbar into a capture
+  if (!toolbarWindow.isVisible()) applyContentProtection(toolbarWindow, true)
   toolbarWindow.showInactive()
 }
 

@@ -319,7 +319,7 @@ Adding a settings key needs no `version` bump: zustand shallow-merges the persis
 When enabled, the app is designed to be invisible to screen-sharing software:
 
 - `BrowserWindow` options: `transparent: true`, `frame: false`, `skipTaskbar: true`
-- `setContentProtection(true)` prevents screen capture of the window itself
+- `setContentProtection(true)` prevents screen capture of the window itself. Windows can lose it across a hide, so every window shown again after a hide (main window, toolbar, 极简悬浮条) goes through `applyContentProtection(window, true)`, which switches it off and on there, while still out of sight (hidden, or soft-hidden off-screen): off for a moment on screen could let a frame into a capture
 - `setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })`
 - macOS: the main window, the toolbar and the region pickers are `type: 'panel'`. A regular app's window shows over another app's fullscreen Space only if its Spaces flags were set while the app had no Dock icon, and the Dock icon is on by default (`hideDockIcon`); a non-activating panel is let in either way. Clicking it still activates the app, so typing and dialogs work as before
 - `keepWindowInFront()` repeatedly reasserts always-on-top for 5 seconds after show

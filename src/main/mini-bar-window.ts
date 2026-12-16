@@ -251,6 +251,8 @@ function startTopMostGuard(): void {
       return
     }
     if (isMiniBarReady && !miniBarWindow!.isVisible()) {
+      // Back from a hide, like presentMiniBar
+      applyContentProtection(miniBarWindow!, true)
       miniBarWindow!.showInactive()
     }
     miniBarWindow!.setAlwaysOnTop(true, 'screen-saver', MINI_BAR_RELATIVE_LEVEL)
