@@ -1,7 +1,12 @@
-import type { BrowserWindow } from 'electron'
+import type { BrowserWindow, Rectangle } from 'electron'
 
 let stealthEnabled = true
 const windows = new Map<BrowserWindow, { title: string; primary: boolean }>()
+
+/** Windows made transparent by concealWindows(), with the opacity to give back */
+const concealed = new Map<BrowserWindow, number>()
+/** Captures in progress that need them so; they may overlap */
+let concealing = 0
 
 /** Windows can lose capture protection after a soft-hide; reset it when restoring. */
 export function applyContentProtection(window: BrowserWindow, forceReset = false): void {
@@ -32,6 +37,39 @@ export function registerStealthWindow(window: BrowserWindow, title: string, prim
     window.setTitle(stealthEnabled ? '' : title)
   })
   window.once('closed', () => windows.delete(window))
+}
+
+function overlaps(a: Rectangle, b: Rectangle): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/**
+ * Keep the app's windows out of a capture that content protection does not
+ * stop (see enhanced-capture.ts): those on the captured screens turn
+ * transparent until the returned function is called. Nothing is hidden or
+ * moved, so focus, shortcuts and the windows' own show / hide state are left
+ * alone. With stealth off they belong in captures, and stay.
+ */
+export function concealWindows(screens: Rectangle[]): () => void {
+  if (!stealthEnabled) return () => {}
+  concealing++
+  for (const window of windows.keys()) {
+    if (window.isDestroyed() || !window.isVisible() || concealed.has(window)) continue
+    const opacity = window.getOpacity()
+    // Already 0 when soft-hidden: whoever did that brings it back
+    if (opacity === 0 || !screens.some((area) => overlaps(area, window.getBounds()))) continue
+    concealed.set(window, opacity)
+    window.setOpacity(0)
+  }
+
+  return () => {
+    if (--concealing > 0) return
+    for (const [window, opacity] of concealed) {
+      // No longer 0: the opacity setting changed meanwhile, and the new value stands
+      if (!window.isDestroyed() && window.getOpacity() === 0) window.setOpacity(opacity)
+    }
+    concealed.clear()
+  }
 }
 
 export function setStealthEnabled(enabled: boolean): void {

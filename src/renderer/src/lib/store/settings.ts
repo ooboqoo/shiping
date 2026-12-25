@@ -316,6 +316,8 @@ interface Settings {
   captureScreen: string
   /** 只截取某块屏幕上的这块区域；为 null 时截取整个屏幕 */
   captureRegion: CaptureRegion | null
+  /** 增强截图（仅 macOS）：不做窗口过滤，声明了防截屏的窗口也截下来 */
+  enhancedCapture: boolean
   /** What releasing a 框选 drag does: send at once, or ask a question first */
   snipMode: SnipMode
 
@@ -480,6 +482,7 @@ const defaultSettings: Settings = {
   screenshotDisplay: 'gallery',
   captureScreen: CAPTURE_SCREEN_CURSOR,
   captureRegion: null,
+  enhancedCapture: false,
   snipMode: 'send',
 
   screenshotAutoSave: false,

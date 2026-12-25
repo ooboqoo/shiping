@@ -73,6 +73,17 @@ export default function App() {
     return () => window.api.removeCaptureRegionPickedListener()
   }, [])
 
+  // 「增强截图」 did not work this time: the screenshot was still taken, the ordinary way
+  useEffect(() => {
+    window.api.onEnhancedCaptureFailed(() => {
+      toast('增强截图失败，已改用普通截图', {
+        description: '设置了防截屏的窗口不会出现在截图里',
+        duration: 5000
+      })
+    })
+    return () => window.api.removeEnhancedCaptureFailedListener()
+  }, [])
+
   // Manual copy result (shortcut, status bar, or toolbar): only the main window receives this event
   useEffect(() => {
     window.api.onAnswerCopied((result) => {

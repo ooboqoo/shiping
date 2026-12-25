@@ -1,12 +1,6 @@
-import {
-  desktopCapturer,
-  ipcMain,
-  screen,
-  type DesktopCapturerSource,
-  type Display,
-  type NativeImage
-} from 'electron'
+import { desktopCapturer, ipcMain, screen, type Display, type NativeImage } from 'electron'
 import { regionToPixels, type RegionRect } from '../shared/capture-region'
+import { captureEnhanced, type ScreenCapture } from './enhanced-capture'
 import { settings } from './settings'
 
 /** A connected screen, as offered by the capture-screen picker in settings */
@@ -39,14 +33,27 @@ export function settingsResolution(display: Display): Electron.Size {
  * on macOS and Windows.
  */
 export function findScreenSource(
-  sources: DesktopCapturerSource[],
+  sources: ScreenCapture[],
   display: Display
-): DesktopCapturerSource | undefined {
+): ScreenCapture | undefined {
   return sources.find((s) => s.display_id === String(display.id))
 }
 
+/** `image` scaled down to fit `size`, as desktopCapturer does with its thumbnails; never up */
+function fitWithin(image: NativeImage, size: Electron.Size): NativeImage {
+  const { width, height } = image.getSize()
+  const scale = Math.min(size.width / width, size.height / height)
+  if (scale >= 1) return image
+  return image.resize({
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
+    quality: 'best'
+  })
+}
+
 /**
- * Capture every screen, `displays` being the ones the caller needs. The first
+ * Capture the screens, `displays` being the ones the caller needs: with
+ * 「增强截图」 on just those, unfiltered, else every one. The first ordinary
  * capture after launch now and then comes back empty for one screen (seen on
  * macOS with an external one) while the next is fine, so a needed screen that
  * comes back empty is captured once more.
@@ -54,8 +61,13 @@ export function findScreenSource(
 export async function captureScreens(
   thumbnailSize: Electron.Size,
   displays: Display[]
-): Promise<DesktopCapturerSource[]> {
-  const capture = (): Promise<DesktopCapturerSource[]> =>
+): Promise<ScreenCapture[]> {
+  const enhanced = await captureEnhanced(displays)
+  if (enhanced) {
+    return enhanced.map((c) => ({ ...c, thumbnail: fitWithin(c.thumbnail, thumbnailSize) }))
+  }
+
+  const capture = (): Promise<ScreenCapture[]> =>
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize })
   const sources = await capture()
   const hasEmpty = displays.some((d) => findScreenSource(sources, d)?.thumbnail.isEmpty())

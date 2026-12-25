@@ -15,6 +15,7 @@ import {
   type ScreenshotDisplay,
   type SnipMode
 } from '@/lib/store/settings'
+import { isMac } from '@/lib/utils/env'
 import { CaptureTargetFields } from '../CaptureTargetFields'
 import { KnowledgeField } from '../KnowledgeField'
 import { ModeProfileSelect } from '../ModeProfileSelect'
@@ -30,6 +31,8 @@ export function ScreenshotSection({
 }) {
   const {
     screenshotDisplay,
+    enhancedCapture,
+    stealthEnabled,
     snipMode,
     screenshotAutoSave,
     screenshotDir,
@@ -58,6 +61,20 @@ export function ScreenshotSection({
       <SettingsCard Icon={Camera} title="截图">
         <div className="space-y-4">
           <CaptureTargetFields />
+
+          {isMac && (
+            <Field
+              label="增强截图"
+              note={`默认关闭。截取完整桌面，不过滤窗口：普通截图里缺失的窗口（设置了防截屏的）也能截到，它们的内容会随截图发给 AI。截图会稍慢一点${stealthEnabled ? '，识屏自己的窗口在截图瞬间会消失一下，不会挡住内容' : ''}`}
+            >
+              <Switch
+                aria-label="增强截图"
+                className="scale-y-90"
+                checked={enhancedCapture}
+                onCheckedChange={(checked) => updateSetting('enhancedCapture', checked)}
+              />
+            </Field>
+          )}
 
           <Field
             label="截图展示方式"

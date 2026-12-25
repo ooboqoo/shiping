@@ -72,6 +72,14 @@ const api = {
     ipcRenderer.removeAllListeners('external-knowledge-error')
   },
 
+  // 「增强截图」 failed and an ordinary screenshot was taken; sent once until it works again
+  onEnhancedCaptureFailed: (callback: () => void) => {
+    ipcRenderer.on('enhanced-capture-failed', () => callback())
+  },
+  removeEnhancedCaptureFailedListener: () => {
+    ipcRenderer.removeAllListeners('enhanced-capture-failed')
+  },
+
   // Resize transparent frameless windows without toggling Electron's native resizable style;
   // `move` drags the whole window (the 极简悬浮条's grip)
   startWindowResize: (direction: 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw' | 'move') =>

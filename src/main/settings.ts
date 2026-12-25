@@ -203,6 +203,8 @@ export const settings = {
   captureScreen: 'cursor',
   /** Crop every screenshot to this area of one screen; null captures the whole screen */
   captureRegion: null as CaptureRegion | null,
+  /** 「增强截图」 (macOS): capture without window filtering, see enhanced-capture.ts */
+  enhancedCapture: false,
   /** 「框选后」: send the screenshot at once, or ask a question first; Shift + release does the other */
   snipMode: 'send' as 'send' | 'ask',
   screenshotAutoSave: false,

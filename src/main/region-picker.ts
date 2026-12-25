@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain, screen, type Display, type NativeImage } f
 import { is } from '@electron-toolkit/utils'
 import { registerStealthWindow } from './window-privacy'
 import type { CaptureRegion, RegionRect } from '../shared/capture-region'
+import type { ScreenCapture } from './enhanced-capture'
 import {
   captureScreens,
   cropScreenshot,
@@ -110,7 +111,7 @@ export async function pickScreenshot({
 /**
  * Every screen gets a full-screen window showing a frozen capture of itself,
  * so the user picks from exactly what a screenshot will see (the app's own
- * windows are left out by content protection).
+ * windows are left out by content protection, or by captureEnhanced()).
  */
 async function pick(
   as: PickerPurpose,
@@ -127,7 +128,7 @@ async function pick(
     width: Math.max(...displays.map((d) => Math.round(d.size.width * d.scaleFactor))),
     height: Math.max(...displays.map((d) => Math.round(d.size.height * d.scaleFactor)))
   }
-  let sources: Electron.DesktopCapturerSource[]
+  let sources: ScreenCapture[]
   try {
     sources = await captureScreens(thumbnailSize, displays)
   } catch (error) {
