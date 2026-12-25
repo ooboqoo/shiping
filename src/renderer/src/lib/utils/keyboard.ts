@@ -110,8 +110,8 @@ export function getShortcutAccelerator(event: KeyboardEvent) {
   if (isAltActive) modifiers.push('Alt')
   if (event.shiftKey) modifiers.push('Shift')
   if (event.metaKey) modifiers.push(isMac ? 'CommandOrControl' : 'Meta')
-  // Only F1–F12 in the physical key list can stand alone on macOS.
-  if (modifiers.length === 0) return isMac && /^F\d+$/.test(keyCode) ? keyCode : null
+  // Only the function keys can stand alone
+  if (modifiers.length === 0) return /^F\d+$/.test(keyCode) ? keyCode : null
 
   const specialKeysMap = {
     ArrowUp: 'Up',

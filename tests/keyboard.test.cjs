@@ -6,21 +6,24 @@ function keyboard(isMac) {
   return load('src/renderer/src/lib/utils/keyboard.ts', { './env': { isMac } })
 }
 
-test('macOS records and displays F1 through F12 without a modifier or leading plus', () => {
-  const { getShortcutAccelerator, getShortcutAcceleratorDisplay } = keyboard(true)
-  for (let n = 1; n <= 12; n++) {
-    const code = 'F' + n
-    assert.equal(getShortcutAccelerator({ code }), code)
-    assert.equal(getShortcutAcceleratorDisplay(code), code)
+test('F1 through F12 record and display without a modifier or leading plus', () => {
+  for (const isMac of [true, false]) {
+    const { getShortcutAccelerator, getShortcutAcceleratorDisplay } = keyboard(isMac)
+    for (let n = 1; n <= 12; n++) {
+      const code = 'F' + n
+      assert.equal(getShortcutAccelerator({ code }), code)
+      assert.equal(getShortcutAcceleratorDisplay(code), code)
+    }
   }
 })
 
-test('bare keys outside the macOS function row still need a modifier', () => {
-  const { getShortcutAccelerator } = keyboard(true)
-  for (const code of ['KeyF', 'Digit1', 'ArrowUp', 'Enter', 'Escape', 'Backspace', 'Fn', 'F13']) {
-    assert.equal(getShortcutAccelerator({ code }), null)
+test('bare keys outside the function row still need a modifier', () => {
+  for (const isMac of [true, false]) {
+    const { getShortcutAccelerator } = keyboard(isMac)
+    for (const code of ['KeyF', 'Digit1', 'ArrowUp', 'Enter', 'Escape', 'Backspace', 'Fn', 'F13']) {
+      assert.equal(getShortcutAccelerator({ code }), null)
+    }
   }
-  assert.equal(keyboard(false).getShortcutAccelerator({ code: 'F1' }), null)
 })
 
 test('modified function keys keep their accelerator and platform display', () => {
